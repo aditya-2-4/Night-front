@@ -28,15 +28,6 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
 
   return (
     <div className="nw-grid-bg flex min-h-screen flex-col items-center justify-center px-4">
-      <div className="mb-6 text-center">
-        <h1 className="nw-title-glow text-2xl sm:text-4xl font-extrabold tracking-[0.08em] uppercase">
-          NIGHTWATCH AI – NIGHT SECURITY SYSTEM
-        </h1>
-        <p className="mt-1 font-mono-hud text-xs tracking-[0.22em] text-[#52e68b]">
-          REAL-TIME UNAUTHORIZED PRESENCE DETECTION
-        </p>
-      </div>
-
       <form onSubmit={handleSubmit} className="nw-panel relative w-full max-w-md p-6 sm:p-7">
         <div className="pointer-events-none absolute left-2 top-2 h-4 w-4 border-l-2 border-t-2 border-[#5eff9b]/70" />
         <div className="pointer-events-none absolute right-2 top-2 h-4 w-4 border-r-2 border-t-2 border-[#5eff9b]/70" />
@@ -48,10 +39,12 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
             <Shield className="h-5 w-5" />
           </div>
           <div>
-            <div className="font-mono-hud text-xs font-bold tracking-wider text-[#5eff9b]">
-              OPERATOR AUTHENTICATION
+            <div className="nw-title-glow text-base font-bold tracking-[0.12em] uppercase">
+              NIGHTWATCH AI
             </div>
-            <div className="text-xs text-[#74b58b]">Protected CCTV &amp; AI Surveillance Console</div>
+            <div className="font-mono-hud text-[11px] tracking-wider text-[#6ea883]">
+              PERIMETER SURVEILLANCE CONSOLE
+            </div>
           </div>
         </div>
 

@@ -9,118 +9,233 @@ interface ZoomInsetProps {
   enabled: boolean;
 }
 
+/**
+ * Computes the normalized [sx1, sy1, sx2, sy2] crop window focused on the human's
+ * face/head region: uses real Haar face_bbox when detected inside the person ROI,
+ * otherwise focuses cleanly on the upper 38% head-and-shoulders region of the person bbox.
+ */
+function getTargetFaceCropNorm(det: Detection): {
+  crop: [number, number, number, number];
+  innerBox: [number, number, number, number];
+  hasFaceLock: boolean;
+} {
+  const [bx1, by1, bx2, by2] = det.bbox;
+  const bw = Math.max(0.02, bx2 - bx1);
+  const bh = Math.max(0.03, by2 - by1);
+
+  if (det.face_bbox) {
+    const [fx1, fy1, fx2, fy2] = det.face_bbox;
+    const fw = Math.max(0.015, fx2 - fx1);
+    const fh = Math.max(0.015, fy2 - fy1);
+    const cx = (fx1 + fx2) * 0.5;
+    const cy = (fy1 + fy2) * 0.5;
+    // Frame face comfortably with head-and-shoulders context
+    const halfSize = Math.max(fw * 1.15, fh * 1.15, 0.055);
+    const sx1 = Math.max(0, cx - halfSize);
+    const sy1 = Math.max(0, cy - halfSize * 0.92);
+    const sx2 = Math.min(1, sx1 + halfSize * 2);
+    const sy2 = Math.min(1, sy1 + halfSize * 2);
+    return {
+      crop: [sx1, sy1, sx2, sy2],
+      innerBox: [fx1, fy1, fx2, fy2],
+      hasFaceLock: true,
+    };
+  }
+
+  // Fallback to upper head/face zone of the real YOLO person bounding box
+  const headBottom = by1 + bh * 0.36;
+  const cx = (bx1 + bx2) * 0.5;
+  const cy = (by1 + headBottom) * 0.5;
+  const halfSize = Math.max(bw * 0.58, bh * 0.24, 0.06);
+  const sx1 = Math.max(0, cx - halfSize);
+  const sy1 = Math.max(0, cy - halfSize * 0.9);
+  const sx2 = Math.min(1, sx1 + halfSize * 2);
+  const sy2 = Math.min(1, sy1 + halfSize * 2);
+  return {
+    crop: [sx1, sy1, sx2, sy2],
+    innerBox: [
+      Math.max(bx1, cx - bw * 0.28),
+      by1 + bh * 0.02,
+      Math.min(bx2, cx + bw * 0.28),
+      headBottom,
+    ],
+    hasFaceLock: false,
+  };
+}
+
 export function ZoomInset({ imgRef, primaryDetection, videoRect, enabled }: ZoomInsetProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const smoothCropRef = useRef<[number, number, number, number] | null>(null);
+  const latestDetRef = useRef<Detection | null>(primaryDetection);
+  latestDetRef.current = primaryDetection;
 
-  // Position of the inset box on the left side of the video feed (matching reference image)
-  const insetW = Math.max(132, Math.min(230, Math.round(videoRect.width * 0.21)));
-  const insetH = Math.round(insetW * 1.05);
-  const insetLeft = Math.round(videoRect.left + Math.max(10, videoRect.width * 0.015));
-  const insetTop = Math.round(videoRect.top + Math.max(14, videoRect.height * 0.09));
+  // Reset smoothing when track changes
+  const activeTrackId = primaryDetection?.track_id ?? null;
+  useEffect(() => {
+    smoothCropRef.current = null;
+  }, [activeTrackId]);
+
+  // Position side-by-side on the left edge of the feed (clean, unobstructed)
+  const insetW = Math.max(156, Math.min(248, Math.round(videoRect.width * 0.22)));
+  const insetH = Math.round(insetW * 1.0);
+  const insetLeft = Math.round(videoRect.left + Math.max(12, videoRect.width * 0.018));
+  const insetTop = Math.round(videoRect.top + Math.max(14, videoRect.height * 0.08));
 
   useEffect(() => {
-    if (!enabled || !primaryDetection || videoRect.width <= 0) return;
+    if (!enabled || !activeTrackId || videoRect.width <= 0) return;
 
     let rafId = 0;
-    const renderCrop = () => {
+    const renderLoop = () => {
       const canvas = canvasRef.current;
       const img = imgRef.current;
-      if (canvas && img && img.complete && img.naturalWidth > 0) {
+      const det = latestDetRef.current;
+
+      if (canvas && img && det && img.complete && img.naturalWidth > 0) {
         const ctx = canvas.getContext('2d');
         if (ctx) {
           const nw = img.naturalWidth;
           const nh = img.naturalHeight;
-          const [nx1, ny1, nx2, ny2] = primaryDetection.bbox;
+          const { crop, innerBox, hasFaceLock } = getTargetFaceCropNorm(det);
 
-          const bw = Math.max(8, (nx2 - nx1) * nw);
-          const bh = Math.max(8, (ny2 - ny1) * nh);
-          const padX = bw * 0.55;
-          const padY = bh * 0.32;
-
-          let sx = Math.max(0, nx1 * nw - padX);
-          let sy = Math.max(0, ny1 * nh - padY);
-          let sw = Math.min(nw - sx, bw + padX * 2);
-          let sh = Math.min(nh - sy, bh + padY * 2);
-
-          // Keep square-ish aspect matching inset canvas
-          if (sw > 4 && sh > 4) {
-            ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-
-            // Draw magnified yellow bounding box inside the zoom inset (as in reference image)
-            const innerX = ((nx1 * nw - sx) / sw) * canvas.width;
-            const innerY = ((ny1 * nh - sy) / sh) * canvas.height;
-            const innerW = (bw / sw) * canvas.width;
-            const innerH = (bh / sh) * canvas.height;
-
-            ctx.strokeStyle = '#facc15';
-            ctx.lineWidth = 2.5;
-            ctx.strokeRect(innerX, innerY, innerW, innerH);
+          // Exponential smoothing for buttery-smooth optical-style zoom & pan
+          if (!smoothCropRef.current) {
+            smoothCropRef.current = [...crop];
+          } else {
+            const alpha = 0.22;
+            smoothCropRef.current = [
+              smoothCropRef.current[0] + (crop[0] - smoothCropRef.current[0]) * alpha,
+              smoothCropRef.current[1] + (crop[1] - smoothCropRef.current[1]) * alpha,
+              smoothCropRef.current[2] + (crop[2] - smoothCropRef.current[2]) * alpha,
+              smoothCropRef.current[3] + (crop[3] - smoothCropRef.current[3]) * alpha,
+            ];
           }
+
+          const [sx1, sy1, sx2, sy2] = smoothCropRef.current;
+          const sx = sx1 * nw;
+          const sy = sy1 * nh;
+          const sw = Math.max(12, (sx2 - sx1) * nw);
+          const sh = Math.max(12, (sy2 - sy1) * nh);
+
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+          // Draw crisp face-lock reticle inside the magnified zoom viewport
+          const ix = ((innerBox[0] * nw - sx) / sw) * canvas.width;
+          const iy = ((innerBox[1] * nh - sy) / sh) * canvas.height;
+          const iw = ((innerBox[2] - innerBox[0]) * nw / sw) * canvas.width;
+          const ih = ((innerBox[3] - innerBox[1]) * nh / sh) * canvas.height;
+
+          ctx.strokeStyle = hasFaceLock ? '#62ff9d' : '#facc15';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(ix, iy, iw, ih);
+
+          // Subtle center crosshair ticks on the target face
+          const fcx = ix + iw * 0.5;
+          const fcy = iy + ih * 0.5;
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(fcx - 10, fcy);
+          ctx.lineTo(fcx - 4, fcy);
+          ctx.moveTo(fcx + 4, fcy);
+          ctx.lineTo(fcx + 10, fcy);
+          ctx.moveTo(fcx, fcy - 10);
+          ctx.lineTo(fcx, fcy - 4);
+          ctx.moveTo(fcx, fcy + 4);
+          ctx.lineTo(fcx, fcy + 10);
+          ctx.stroke();
         }
       }
-      rafId = window.requestAnimationFrame(renderCrop);
+      rafId = window.requestAnimationFrame(renderLoop);
     };
 
-    rafId = window.requestAnimationFrame(renderCrop);
+    rafId = window.requestAnimationFrame(renderLoop);
     return () => window.cancelAnimationFrame(rafId);
-  }, [enabled, primaryDetection, imgRef, videoRect.width]);
+  }, [enabled, activeTrackId, imgRef, videoRect.width]);
 
   if (!enabled || !primaryDetection || videoRect.width <= 0 || videoRect.height <= 0) {
     return null;
   }
 
-  // Target bbox corners inside the outer container coordinate space
-  const [nx1, ny1, , ny2] = primaryDetection.bbox;
-  const targetLeftX = videoRect.left + nx1 * videoRect.width;
-  const targetTopY = videoRect.top + ny1 * videoRect.height;
-  const targetBottomY = videoRect.top + ny2 * videoRect.height;
+  // Leader lines connect side-by-side Face Zoom frame to the person's frame (or face box if locked)
+  const targetBox = primaryDetection.face_bbox || primaryDetection.bbox;
+  const [tx1, ty1, , ty2] = targetBox;
+  const targetLeftX = videoRect.left + tx1 * videoRect.width;
+  const targetTopY = videoRect.top + ty1 * videoRect.height;
+  const targetBottomY = videoRect.top + ty2 * videoRect.height;
 
+  const headerH = 22;
+  const footerH = 24;
+  const totalBoxH = headerH + insetH + footerH;
   const insetRightX = insetLeft + insetW;
-  const insetTopY = insetTop;
-  const insetBottomY = insetTop + insetH;
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
-      {/* Thin yellow leader lines connecting Zoom Inset to primary bounding box (exact reference detail) */}
+      {/* Precision thin yellow leader lines connecting Face Zoom frame to tracked human */}
       <svg className="absolute inset-0 h-full w-full">
         <line
           x1={insetRightX}
-          y1={insetTopY}
+          y1={insetTop}
           x2={targetLeftX}
           y2={targetTopY}
           stroke="#facc15"
-          strokeWidth="1.25"
-          strokeOpacity="0.9"
+          strokeWidth="1.2"
+          strokeOpacity="0.88"
         />
         <line
           x1={insetRightX}
-          y1={insetBottomY}
+          y1={insetTop + totalBoxH}
           x2={targetLeftX}
           y2={targetBottomY}
           stroke="#facc15"
-          strokeWidth="1.25"
-          strokeOpacity="0.9"
+          strokeWidth="1.2"
+          strokeOpacity="0.88"
         />
       </svg>
 
-      {/* Magnified Zoom Inset Box */}
+      {/* Side-by-Side Tactical Target Face Zoom Module */}
       <div
-        className="absolute border-2 border-[#d9f9e5]/90 bg-[#050a06] shadow-[0_0_24px_rgba(0,0,0,0.85)]"
+        className="absolute flex flex-col border border-[#facc15]/80 bg-[#050b07]/95 shadow-[0_12px_32px_rgba(0,0,0,0.88)]"
         style={{
           left: `${insetLeft}px`,
           top: `${insetTop}px`,
           width: `${insetW}px`,
-          height: `${insetH}px`,
         }}
       >
-        <canvas
-          ref={canvasRef}
-          width={240}
-          height={252}
-          className="h-full w-full object-cover"
-        />
-        <div className="absolute left-0 top-0 bg-[#061009]/85 px-1.5 py-0.5 font-mono-hud text-[9px] font-bold tracking-wider text-[#facc15] border-b border-r border-[#facc15]/40">
-          ZOOM INSET · ID {primaryDetection.track_id}
+        <div
+          className="flex items-center justify-between border-b border-[#1f3b28] bg-[#08150d] px-2 font-mono-hud text-[10px] font-bold tracking-wider"
+          style={{ height: `${headerH}px` }}
+        >
+          <span className="text-[#facc15]">TARGET ZOOM · ID {primaryDetection.track_id}</span>
+          <span className={primaryDetection.face_bbox ? 'text-[#5eff9b]' : 'text-[#86efac]'}>
+            {primaryDetection.face_bbox ? 'FACE LOCK' : 'HEAD ROI'}
+          </span>
+        </div>
+
+        <div className="relative w-full bg-[#030604]" style={{ height: `${insetH}px` }}>
+          <canvas
+            ref={canvasRef}
+            width={280}
+            height={280}
+            className="h-full w-full object-cover"
+          />
+          <span className="absolute left-1.5 top-1.5 h-3 w-3 border-l border-t border-[#5eff9b]/70" />
+          <span className="absolute right-1.5 top-1.5 h-3 w-3 border-r border-t border-[#5eff9b]/70" />
+          <span className="absolute bottom-1.5 left-1.5 h-3 w-3 border-b border-l border-[#5eff9b]/70" />
+          <span className="absolute bottom-1.5 right-1.5 h-3 w-3 border-b border-r border-[#5eff9b]/70" />
+        </div>
+
+        <div
+          className="flex items-center justify-between border-t border-[#1f3b28] bg-[#07110b] px-2 font-mono-hud text-[10px]"
+          style={{ height: `${footerH}px` }}
+        >
+          <span className="truncate font-semibold text-[#ecfdf5]">
+            {primaryDetection.role_label.toUpperCase()}
+          </span>
+          <span className="shrink-0 font-bold text-[#facc15]">
+            {primaryDetection.confidence_pct.toFixed(1)}%
+          </span>
         </div>
       </div>
     </div>

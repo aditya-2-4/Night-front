@@ -33,31 +33,26 @@ export function DashboardHeader({
   const aiError = ai?.status === 'ERROR';
 
   return (
-    <header className="relative border-b border-[#1d3a27] bg-[#040905]/95 px-4 py-3 lg:px-6">
-      <div className="mx-auto flex max-w-[1920px] flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-        {/* Left operator telemetry tag */}
-        <div className="hidden xl:flex items-center gap-2.5 min-w-[240px]">
-          <div className="flex h-9 w-9 items-center justify-center border border-[#244a31] bg-[#09150d] text-[#5eff9b]">
-            <Shield className="h-5 w-5" />
+    <header className="relative border-b border-[#1d3a27] bg-[#040905]/95 px-4 py-2.5 lg:px-5">
+      <div className="mx-auto flex max-w-[1920px] flex-wrap items-center justify-between gap-3">
+        {/* Left sleek tactical brand mark */}
+        <div className="flex items-center gap-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center border border-[#244a31] bg-[#09150d] text-[#5eff9b]">
+            <Shield className="h-4 w-4" />
           </div>
-          <div className="font-mono-hud text-[11px] leading-tight">
-            <div className="text-[#6ee7b7] tracking-wider">OPERATOR: {username.toUpperCase()}</div>
-            <div className="text-[#4a7c5c]">TACTICAL SURVEILLANCE HUD</div>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <h1 className="nw-title-glow whitespace-nowrap text-sm sm:text-base font-bold tracking-[0.12em] uppercase">
+              NIGHTWATCH AI
+            </h1>
+            <span className="hidden md:inline text-[#244a31]">|</span>
+            <span className="hidden md:inline font-mono-hud text-[11px] tracking-[0.14em] text-[#6ea883] uppercase">
+              NIGHT SECURITY SYSTEM · {username.toUpperCase()}
+            </span>
           </div>
         </div>
 
-        {/* Centered glowing neon green title matching reference */}
-        <div className="text-center flex-1">
-          <h1 className="nw-title-glow text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-[0.06em] uppercase leading-tight">
-            NIGHTWATCH AI – NIGHT SECURITY SYSTEM
-          </h1>
-          <p className="mt-0.5 text-xs sm:text-sm font-semibold tracking-[0.22em] text-[#52e68b]/90 uppercase">
-            REAL-TIME UNAUTHORIZED PRESENCE DETECTION
-          </p>
-        </div>
-
-        {/* Top-right status indicators & live date/time */}
-        <div className="flex flex-wrap items-center justify-center xl:justify-end gap-2 font-mono-hud text-[11px]">
+        {/* Right status indicators & live date/time */}
+        <div className="flex flex-wrap items-center justify-end gap-1.5 font-mono-hud text-[11px]">
           <div
             className={`flex items-center gap-1.5 border px-2 py-1 ${
               systemOnline

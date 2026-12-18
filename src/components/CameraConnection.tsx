@@ -171,6 +171,7 @@ export function CameraConnection({
             <option value="rtsp">RTSP (IP Camera / NVR)</option>
             <option value="http_mjpeg">HTTP MJPEG</option>
             <option value="esp32_cam">ESP32-CAM HTTP</option>
+            <option value="webcam">Local USB / Built-in Webcam</option>
             {allowTestVideo && (
               <option value="test_video">Local Video File (Test Input Only)</option>
             )}
@@ -179,14 +180,18 @@ export function CameraConnection({
 
         <div>
           <label className="block font-mono-hud text-[11px] text-[#74b58b] mb-1">
-            {protocol === 'test_video' ? 'TEST FILE PATH (SERVER)' : 'IP ADDRESS / HOST'}
+            {protocol === 'test_video'
+              ? 'TEST FILE PATH (SERVER)'
+              : protocol === 'webcam'
+              ? 'CAMERA INDEX (0 = DEFAULT)'
+              : 'IP ADDRESS / HOST'}
           </label>
           <input
             type="text"
             value={ip}
             onChange={(e) => setIp(e.target.value)}
             disabled={protocol === 'test_video'}
-            placeholder="192.168.1.10"
+            placeholder={protocol === 'webcam' ? '0' : '192.168.1.10'}
             className="w-full border border-[#244a31] bg-[#040a06] px-2.5 py-1.5 text-sm text-[#ecfdf5] disabled:opacity-40 focus:border-[#4ade80] focus:outline-none"
           />
         </div>

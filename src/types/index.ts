@@ -47,6 +47,7 @@ export interface Detection {
   confidence: number;
   confidence_pct: number;
   bbox: [number, number, number, number]; // [x1, y1, x2, y2] normalized 0..1
+  face_bbox?: [number, number, number, number] | null;
   center: [number, number];
   ground_point: [number, number];
   zones: string[];

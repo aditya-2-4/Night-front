@@ -115,6 +115,19 @@ export function DetectionOverlay({
         const labelBg = det.is_person ? '#facc15' : '#38bdf8';
         const placeLabelBelow = ny1 < 0.08;
 
+        // Compute inner face sub-frame relative to the person's bounding box when face_bbox is available
+        const bwNorm = Math.max(0.0001, nx2 - nx1);
+        const bhNorm = Math.max(0.0001, ny2 - ny1);
+        const faceRel =
+          det.is_person && det.face_bbox
+            ? {
+                left: ((det.face_bbox[0] - nx1) / bwNorm) * 100,
+                top: ((det.face_bbox[1] - ny1) / bhNorm) * 100,
+                width: ((det.face_bbox[2] - det.face_bbox[0]) / bwNorm) * 100,
+                height: ((det.face_bbox[3] - det.face_bbox[1]) / bhNorm) * 100,
+              }
+            : null;
+
         return (
           <div
             key={`${det.track_id}-${det.class_name}`}
@@ -126,10 +139,33 @@ export function DetectionOverlay({
               height: `${heightPct}%`,
               border: `2px solid ${boxColor}`,
               boxShadow: isPrimary
-                ? '0 0 12px rgba(250, 204, 21, 0.55), inset 0 0 8px rgba(250, 204, 21, 0.12)'
+                ? '0 0 14px rgba(250, 204, 21, 0.45), inset 0 0 10px rgba(250, 204, 21, 0.08)'
                 : '0 0 6px rgba(0,0,0,0.65)',
             }}
           >
+            {/* Corner lock ticks for a sharp, professional tactical frame */}
+            {isPrimary && (
+              <>
+                <span className="absolute -left-1 -top-1 h-2.5 w-2.5 border-l-2 border-t-2 border-[#fef08a]" />
+                <span className="absolute -right-1 -top-1 h-2.5 w-2.5 border-r-2 border-t-2 border-[#fef08a]" />
+                <span className="absolute -bottom-1 -left-1 h-2.5 w-2.5 border-b-2 border-l-2 border-[#fef08a]" />
+                <span className="absolute -bottom-1 -right-1 h-2.5 w-2.5 border-b-2 border-r-2 border-[#fef08a]" />
+              </>
+            )}
+
+            {/* Subtle face lock reticle inside the human frame when a face is detected */}
+            {faceRel && (
+              <div
+                className="absolute border border-[#62ff9d]/85 shadow-[0_0_8px_rgba(98,255,157,0.35)]"
+                style={{
+                  left: `${Math.max(0, faceRel.left)}%`,
+                  top: `${Math.max(0, faceRel.top)}%`,
+                  width: `${Math.min(100, faceRel.width)}%`,
+                  height: `${Math.min(100, faceRel.height)}%`,
+                }}
+              />
+            )}
+
             {/* Yellow Label Bar: ID: 1042 | Unauthorized Person | 98.2% */}
             <div
               className="absolute left-[-2px] z-10 whitespace-nowrap font-mono-hud text-[11px] sm:text-xs font-extrabold tracking-tight text-[#070b07] px-2 py-[2px] shadow-md"
@@ -146,7 +182,7 @@ export function DetectionOverlay({
               )}
             </div>
 
-            {/* Small red center/body marker on tracked person (as in reference image) */}
+            {/* Small red center/body marker on tracked person */}
             {det.is_person && (
               <>
                 <div
