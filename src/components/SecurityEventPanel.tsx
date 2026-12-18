@@ -1,0 +1,122 @@
+import { AlertCircle, ShieldAlert } from 'lucide-react';
+import { api } from '../services/api';
+import type { SecurityEvent } from '../types';
+
+export type EventFilterType = 'all' | 'human_detected' | 'animal_detected' | 'unauthorized_entry' | 'zone_breach';
+
+interface SecurityEventPanelProps {
+  events: SecurityEvent[];
+  filter: EventFilterType;
+  onFilterChange: (f: EventFilterType) => void;
+  onSelectEvent: (ev: SecurityEvent) => void;
+}
+
+const FILTERS: { id: EventFilterType; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'human_detected', label: 'Human' },
+  { id: 'animal_detected', label: 'Animal' },
+  { id: 'unauthorized_entry', label: 'Unauthorized' },
+  { id: 'zone_breach', label: 'Zone Breach' },
+];
+
+export function SecurityEventPanel({
+  events,
+  filter,
+  onFilterChange,
+  onSelectEvent,
+}: SecurityEventPanelProps) {
+  return (
+    <aside className="nw-panel flex flex-col h-full min-h-[420px] xl:max-h-[760px]">
+      {/* Exact reference title */}
+      <div className="border-b border-[#1f3b28] bg-[#08140c] px-3 py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-mono-hud text-xs font-extrabold tracking-[0.08em] text-[#a7f3d0] uppercase leading-tight">
+            PERIMETER SECURITY HUD – REALTIME OVERLAY
+          </h2>
+          <span className="shrink-0 border border-[#facc15]/50 bg-[#facc15]/10 px-1.5 py-0.5 font-mono-hud text-[10px] font-bold text-[#fde047]">
+            {events.length}
+          </span>
+        </div>
+
+        {/* Event filters */}
+        <div className="mt-2 flex flex-wrap gap-1">
+          {FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => onFilterChange(f.id)}
+              className={`px-2 py-0.5 font-mono-hud text-[10px] font-semibold border transition cursor-pointer ${
+                filter === f.id
+                  ? 'border-[#facc15] bg-[#facc15] text-[#070b07]'
+                  : 'border-[#21422d] bg-[#061009] text-[#86efac] hover:border-[#4ade80]/50'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Vertical stack of real event snapshot cards matching reference right sidebar */}
+      <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5">
+        {events.length === 0 ? (
+          <div className="flex h-48 flex-col items-center justify-center border border-dashed border-[#1e3a27] bg-[#050c07] p-4 text-center">
+            <AlertCircle className="h-6 w-6 text-[#3f7553]" />
+            <p className="mt-2 font-mono-hud text-[11px] text-[#69a67f]">
+              NO RECORDED EVENTS
+            </p>
+            <p className="mt-1 text-[11px] text-[#457255]">
+              Real detections &amp; restricted-zone snapshots appear here automatically.
+            </p>
+          </div>
+        ) : (
+          events.map((ev) => {
+            const thumb = ev.snapshot_annotated || ev.snapshot_crop;
+            const timeStr = new Date(ev.created_at).toLocaleTimeString('en-GB', { hour12: false });
+            const isAlert = ev.event_type === 'zone_breach' || ev.event_type === 'unauthorized_entry';
+
+            return (
+              <button
+                key={ev.id}
+                type="button"
+                onClick={() => onSelectEvent(ev)}
+                className="group block w-full text-left border border-[#244630] bg-[#050c07] hover:border-[#facc15] transition overflow-hidden cursor-pointer shadow-md"
+              >
+                <div className="relative aspect-[16/10] w-full bg-[#030704] overflow-hidden">
+                  {thumb ? (
+                    <img
+                      src={api.getSnapshotUrl(thumb)}
+                      alt={ev.zone_name || ev.camera_name}
+                      loading="lazy"
+                      className="h-full w-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center font-mono-hud text-[10px] text-[#4a7a5c]">
+                      NO SNAPSHOT
+                    </div>
+                  )}
+
+                  {/* Top-right compact time + status badge */}
+                  <div className="absolute right-1.5 top-1.5 flex items-center gap-1 bg-[#040a06]/85 border border-[#244a31] px-1.5 py-0.5 font-mono-hud text-[9px] text-[#d9f9e5]">
+                    {isAlert && <ShieldAlert className="h-2.5 w-2.5 text-[#ef4444]" />}
+                    <span>{timeStr}</span>
+                  </div>
+                </div>
+
+                {/* Solid bright yellow label bar matching reference image */}
+                <div className="flex items-center justify-between bg-[#eab308] px-2.5 py-1 text-[#070b07]">
+                  <span className="truncate font-extrabold text-xs tracking-tight">
+                    {ev.zone_name || ev.camera_name}
+                  </span>
+                  <span className="shrink-0 font-mono-hud text-[9px] font-bold uppercase ml-2">
+                    {ev.status === 'SECURITY ALERT' ? 'ALERT' : ev.status}
+                  </span>
+                </div>
+              </button>
+            );
+          })
+        )}
+      </div>
+    </aside>
+  );
+}
