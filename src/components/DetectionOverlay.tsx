@@ -177,17 +177,21 @@ export function DetectionOverlay({
 
             {/* Yellow Label Bar: stays clamped strictly inside the video frame */}
             <div
-              className="absolute z-10 truncate font-mono-hud text-[10px] sm:text-[11px] font-extrabold tracking-tight text-[#070b07] px-1.5 py-[2px] shadow-md"
+              className="absolute z-10 flex flex-col items-start gap-0.5"
               style={{
-                backgroundColor: labelBg,
                 maxWidth: `${availableFramePx}px`,
-                ...(alignLabelRight ? { right: '-2px' } : { left: '-2px' }),
-                ...(placeLabelBelow ? { top: 'calc(100% + 2px)' } : { bottom: 'calc(100% + 2px)' }),
+                ...(alignLabelRight ? { right: '-2px', alignItems: 'flex-end' } : { left: '-2px' }),
+                ...(placeLabelBelow ? { top: 'calc(100% + 3px)' } : { bottom: 'calc(100% + 3px)' }),
               }}
             >
-              {det.label}
+              <div
+                className="max-w-full truncate font-mono-hud text-[10px] sm:text-[11px] font-extrabold tracking-tight text-[#070b07] px-1.5 py-[2px] shadow-md tabular-nums"
+                style={{ backgroundColor: labelBg }}
+              >
+                {det.label}
+              </div>
               {det.distance_m !== null && (
-                <div className="mt-0.5 bg-[#040a06]/85 px-1.5 py-[1px] text-[10px] font-semibold text-[#d9f9e5] border border-[#facc15]/40">
+                <div className="bg-[#040a06]/90 px-1.5 py-[1px] font-mono-hud text-[10px] font-semibold text-[#d9f9e5] border border-[#facc15]/50 tabular-nums">
                   Dist: {det.distance_m.toFixed(1)}m (approx)
                 </div>
               )}

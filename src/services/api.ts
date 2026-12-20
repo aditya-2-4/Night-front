@@ -191,6 +191,11 @@ export const api = {
       method: 'DELETE',
     }),
 
+  clearEvents: () =>
+    apiFetch<{ success: boolean; deleted: number }>('/api/events', {
+      method: 'DELETE',
+    }),
+
   getSnapshotUrl: (filename: string) => {
     const token = getAuthToken();
     const base = `${API_BASE_URL}/api/snapshots/${encodeURIComponent(filename)}`;

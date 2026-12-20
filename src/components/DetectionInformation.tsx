@@ -21,10 +21,19 @@ export function DetectionInformation({
   const animalCount = detections.filter((d) => !d.is_person).length;
 
   return (
-    <div className="nw-hud-glass pointer-events-none absolute bottom-3 right-3 z-20 min-w-[215px] px-3 py-2 font-mono-hud text-[10px] leading-relaxed text-[#c6f6d5] shadow-lg">
+    <div className="nw-hud-glass pointer-events-none absolute bottom-3 right-3 z-20 min-w-[225px] px-3 py-2 font-mono-hud text-[10px] leading-relaxed text-[#c6f6d5] shadow-xl">
       <div className="mb-1 flex items-center justify-between border-b border-[#4ade80]/25 pb-1 text-[10px] font-bold tracking-wider text-[#5eff9b]">
-        <span>TELEMETRY OVERLAY</span>
-        <span className={armedMode ? 'text-[#facc15]' : 'text-[#86efac]'}>
+        <span className="flex items-center gap-1.5">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#5eff9b] animate-pulse" />
+          TELEMETRY OVERLAY
+        </span>
+        <span
+          className={`px-1 text-[9px] border ${
+            armedMode
+              ? 'border-[#facc15]/60 bg-[#facc15]/10 text-[#facc15]'
+              : 'border-[#4ade80]/40 bg-[#0b2414] text-[#86efac]'
+          }`}
+        >
           {armedMode ? 'ARMED' : 'MONITOR'}
         </span>
       </div>

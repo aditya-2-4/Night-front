@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, Crosshair, Eye, Film, Settings, Activity } from 'lucide-react';
 import { CameraConnection } from '../components/CameraConnection';
 import { DashboardHeader } from '../components/DashboardHeader';
@@ -22,6 +22,30 @@ interface DashboardPageProps {
   onLogout: () => void;
 }
 
+function playSecurityChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    [880, 1174.66].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.11);
+      gain.gain.setValueAtTime(0.06, now + i * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.11);
+      osc.stop(now + i * 0.11 + 0.15);
+    });
+    window.setTimeout(() => ctx.close().catch(() => {}), 500);
+  } catch {
+    // ignore autoplay blocks
+  }
+}
+
 export function DashboardPage({ username, onLogout }: DashboardPageProps) {
   const { connected: wsConnected, telemetry, latestEvent } = useWebSocket(true);
   const { cameraStatus, savedConfig, allowTestVideo, refresh: refreshCamera } = useCameraStatus(true);
@@ -33,6 +57,8 @@ export function DashboardPage({ username, onLogout }: DashboardPageProps) {
   const [eventFilter, setEventFilter] = useState<EventFilterType>('all');
   const [selectedEvent, setSelectedEvent] = useState<SecurityEvent | null>(null);
   const [streamNonce, setStreamNonce] = useState(() => Date.now());
+  const [soundEnabled, setSoundEnabled] = useState(false);
+  const consoleRef = useRef<HTMLElement | null>(null);
 
   // Zone drawing state shared between ZoneEditor & LiveCameraFeed
   const [isDrawingZone, setIsDrawingZone] = useState(false);
@@ -78,6 +104,12 @@ export function DashboardPage({ username, onLogout }: DashboardPageProps) {
   // Prepend real-time security events arriving over WebSocket
   useEffect(() => {
     if (!latestEvent) return;
+    if (
+      soundEnabled &&
+      (latestEvent.event_type === 'zone_breach' || latestEvent.event_type === 'unauthorized_entry')
+    ) {
+      playSecurityChime();
+    }
     const matchesFilter =
       eventFilter === 'all' ||
       (eventFilter === 'human_detected' && latestEvent.object_class === 'person') ||
@@ -92,7 +124,7 @@ export function DashboardPage({ username, onLogout }: DashboardPageProps) {
         return [latestEvent, ...prev].slice(0, 60);
       });
     }
-  }, [latestEvent, eventFilter]);
+  }, [latestEvent, eventFilter, soundEnabled]);
 
   const effectiveCamera = telemetry?.camera ?? cameraStatus;
   const effectiveAI = telemetry?.ai ?? null;
@@ -140,6 +172,21 @@ export function DashboardPage({ username, onLogout }: DashboardPageProps) {
     }
   };
 
+  const handleClearAllEvents = async () => {
+    try {
+      await api.clearEvents();
+      setEvents([]);
+      setSelectedEvent(null);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleOpenCameraConfig = () => {
+    setActiveTab('camera');
+    consoleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const handleAddDraftPoint = (pt: [number, number]) => {
     if (drawMode === 'tripwire') {
       setDraftPoints((prev) => (prev.length >= 2 ? [prev[0], pt] : [...prev, pt]));
@@ -165,7 +212,9 @@ export function DashboardPage({ username, onLogout }: DashboardPageProps) {
         camera={effectiveCamera}
         ai={effectiveAI}
         armedMode={armedMode}
+        soundEnabled={soundEnabled}
         onToggleArmed={handleToggleArmed}
+        onToggleSound={() => setSoundEnabled((v) => !v)}
         onLogout={onLogout}
       />
 
@@ -187,6 +236,7 @@ export function DashboardPage({ username, onLogout }: DashboardPageProps) {
               draftPoints={draftPoints}
               onAddDraftPoint={handleAddDraftPoint}
               onToggleNightVision={handleToggleNightVision}
+              onOpenCameraConfig={handleOpenCameraConfig}
             />
           </div>
 
@@ -196,6 +246,7 @@ export function DashboardPage({ username, onLogout }: DashboardPageProps) {
               filter={eventFilter}
               onFilterChange={setEventFilter}
               onSelectEvent={setSelectedEvent}
+              onClearAll={handleClearAllEvents}
             />
           </div>
         </div>
@@ -210,7 +261,7 @@ export function DashboardPage({ username, onLogout }: DashboardPageProps) {
         />
 
         {/* Operator Console Tabs */}
-        <section className="nw-panel">
+        <section ref={consoleRef} className="nw-panel">
           <div className="flex flex-wrap border-b border-[#1f3b28] bg-[#060f09]">
             {tabs.map((t) => (
               <button

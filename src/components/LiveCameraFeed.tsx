@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CameraOff, Crosshair, Eye, Maximize2, RefreshCw, ZoomIn } from 'lucide-react';
+import { AlertTriangle, Camera, CameraOff, Crosshair, Eye, Maximize2, RefreshCw, Settings2, ZoomIn } from 'lucide-react';
 import { api } from '../services/api';
 import type { AIEngineStatus, CameraStatus, Detection, NightVisionConfig, SecurityZone } from '../types';
 import { DetectionInformation } from './DetectionInformation';
@@ -21,6 +21,7 @@ interface LiveCameraFeedProps {
   draftPoints: [number, number][];
   onAddDraftPoint: (pt: [number, number]) => void;
   onToggleNightVision: () => void;
+  onOpenCameraConfig: () => void;
 }
 
 export function LiveCameraFeed({
@@ -37,12 +38,14 @@ export function LiveCameraFeed({
   draftPoints,
   onAddDraftPoint,
   onToggleNightVision,
+  onOpenCameraConfig,
 }: LiveCameraFeedProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [zoomInsetEnabled, setZoomInsetEnabled] = useState(true);
   const [showZonesOverlay, setShowZonesOverlay] = useState(false);
   const [videoRect, setVideoRect] = useState<VideoRenderRect>({ left: 0, top: 0, width: 0, height: 0 });
+  const [snapToast, setSnapToast] = useState(false);
 
   const isConnected = camera?.status === 'CONNECTED';
   const streamUrl = useMemo(() => (isConnected ? api.getStreamUrl(streamNonce) : ''), [isConnected, streamNonce]);
@@ -109,19 +112,47 @@ export function LiveCameraFeed({
     }
   };
 
+  const handleCaptureFrame = () => {
+    const img = imgRef.current;
+    if (!img || !img.complete || img.naturalWidth <= 0) return;
+    try {
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const ctx = c.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0);
+      const url = c.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `nightwatch_${new Date().toISOString().replace(/[:.]/g, '-')}.png`;
+      a.click();
+      setSnapToast(true);
+      window.setTimeout(() => setSnapToast(false), 1800);
+    } catch {
+      // ignore tainted canvas edge case
+    }
+  };
+
   return (
     <div className="nw-panel relative flex flex-col overflow-hidden">
       {/* Subtle top HUD metadata strip matching reference bezel */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1c3825] bg-[#060f09] px-3 py-1.5 font-mono-hud text-[11px]">
-        <div className="flex items-center gap-3 text-[#86efac]">
+        <div className="flex flex-wrap items-center gap-3 text-[#86efac] tabular-nums">
           <span className="flex items-center gap-1.5 font-bold text-[#5eff9b]">
             <span
               className={`h-2 w-2 rounded-full ${
-                isConnected ? 'bg-[#4ade80] shadow-[0_0_8px_#4ade80]' : 'bg-red-500'
+                isConnected ? 'bg-[#4ade80] animate-pulse shadow-[0_0_8px_#4ade80]' : 'bg-red-500'
               }`}
             />
             {camera?.camera_name || 'NO CAMERA'}
           </span>
+          {isConnected && (
+            <span className="flex items-center gap-1 border border-red-500/40 bg-red-950/40 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-red-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" />
+              NVR REC
+            </span>
+          )}
           <span className="text-[#59916d]">IP: {camera?.camera_ip || '-'}</span>
           <span className="text-[#59916d]">RES: {camera?.resolution || '0x0'}</span>
           {camera?.is_test_input && isConnected && (
@@ -131,7 +162,7 @@ export function LiveCameraFeed({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={onToggleNightVision}
@@ -171,6 +202,22 @@ export function LiveCameraFeed({
             <Crosshair className="h-3 w-3" />
             {showZonesOverlay || isDrawingZone ? 'ZONES VISIBLE' : 'ZONES HIDDEN'}
           </button>
+
+          {isConnected && (
+            <button
+              type="button"
+              onClick={handleCaptureFrame}
+              title="Download instant frame snapshot (PNG)"
+              className={`flex items-center gap-1 border px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
+                snapToast
+                  ? 'border-[#5eff9b] bg-[#14532d] text-[#ecfdf5]'
+                  : 'border-[#254731] bg-[#08120b] text-[#86efac] hover:border-[#4ade80]/60'
+              }`}
+            >
+              <Camera className="h-3 w-3" />
+              {snapToast ? 'SAVED' : 'SNAP'}
+            </button>
+          )}
 
           <button
             type="button"
@@ -248,7 +295,11 @@ export function LiveCameraFeed({
         ) : (
           /* Strict honest offline/reconnecting/error state — NEVER fake live view */
           <div className="flex h-full w-full flex-col items-center justify-center p-6 text-center">
-            <div className="border border-[#21422c] bg-[#07110b]/90 px-8 py-7 max-w-md shadow-2xl">
+            <div className="relative border border-[#244a31] bg-[#06100a]/95 px-8 py-7 max-w-lg shadow-2xl">
+              <span className="pointer-events-none absolute left-1.5 top-1.5 h-3 w-3 border-l border-t border-[#5eff9b]/60" />
+              <span className="pointer-events-none absolute right-1.5 top-1.5 h-3 w-3 border-r border-t border-[#5eff9b]/60" />
+              <span className="pointer-events-none absolute bottom-1.5 left-1.5 h-3 w-3 border-b border-l border-[#5eff9b]/60" />
+              <span className="pointer-events-none absolute bottom-1.5 right-1.5 h-3 w-3 border-b border-r border-[#5eff9b]/60" />
               {camera?.status === 'RECONNECTING' || camera?.status === 'CONNECTING' ? (
                 <>
                   <RefreshCw className="mx-auto h-10 w-10 animate-spin text-[#facc15]" />
@@ -257,9 +308,17 @@ export function LiveCameraFeed({
                       ? 'ESTABLISHING CAMERA LINK...'
                       : `RECONNECTING (ATTEMPT #${camera.reconnect_attempt})`}
                   </h3>
-                  <p className="mt-2 font-mono-hud text-xs text-[#9bd6af]">
+                  <p className="mt-2 font-mono-hud text-xs leading-relaxed text-[#9bd6af]">
                     {camera.error_message || `Target: ${camera.masked_url || camera.camera_ip}`}
                   </p>
+                  <button
+                    type="button"
+                    onClick={onOpenCameraConfig}
+                    className="mt-4 inline-flex items-center gap-1.5 border border-[#facc15]/60 bg-[#facc15]/10 px-3 py-1.5 font-mono-hud text-[11px] font-bold text-[#fde047] hover:bg-[#facc15]/20 transition cursor-pointer"
+                  >
+                    <Settings2 className="h-3.5 w-3.5" />
+                    CONFIGURE CAMERA IP / STREAM
+                  </button>
                 </>
               ) : (
                 <>
@@ -272,6 +331,14 @@ export function LiveCameraFeed({
                       ? `[${camera.error_code}] ${camera.error_message}`
                       : 'No live stream connected. Enter a real RTSP, HTTP MJPEG, or ESP32-CAM stream URL in the Camera Connection panel and click CONNECT.'}
                   </p>
+                  <button
+                    type="button"
+                    onClick={onOpenCameraConfig}
+                    className="mt-4 inline-flex items-center gap-1.5 border border-[#4ade80]/70 bg-[#14532d]/80 px-3.5 py-1.5 font-mono-hud text-[11px] font-bold text-[#ecfdf5] hover:bg-[#166534] transition cursor-pointer"
+                  >
+                    <Settings2 className="h-3.5 w-3.5" />
+                    OPEN CAMERA CONNECTION
+                  </button>
                 </>
               )}
             </div>

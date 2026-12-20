@@ -222,11 +222,17 @@ export function ZoomInset({ imgRef, primaryDetection, videoRect, enabled }: Zoom
         }}
       >
         <div
-          className="flex items-center justify-between gap-2 overflow-hidden border-b border-[#1f3b28] bg-[#08150d] px-2 font-mono-hud text-[10px] font-bold tracking-wide whitespace-nowrap"
+          className="flex items-center justify-between gap-2 overflow-hidden border-b border-[#1f3b28] bg-[#08150d] px-2 font-mono-hud text-[10px] font-bold tracking-wide whitespace-nowrap tabular-nums"
           style={{ height: `${headerH}px` }}
         >
           <span className="truncate text-[#facc15]">ZOOM · ID {primaryDetection.track_id}</span>
-          <span className={`shrink-0 ${primaryDetection.face_bbox ? 'text-[#5eff9b]' : 'text-[#86efac]'}`}>
+          <span
+            className={`shrink-0 px-1 py-[1px] text-[9px] border ${
+              primaryDetection.face_bbox
+                ? 'border-[#5eff9b]/50 bg-[#0b2615] text-[#5eff9b]'
+                : 'border-[#facc15]/40 bg-[#1a1808] text-[#fde047]'
+            }`}
+          >
             {primaryDetection.face_bbox ? 'FACE LOCK' : 'HEAD ROI'}
           </span>
         </div>
@@ -245,13 +251,16 @@ export function ZoomInset({ imgRef, primaryDetection, videoRect, enabled }: Zoom
         </div>
 
         <div
-          className="flex items-center justify-between gap-2 overflow-hidden border-t border-[#1f3b28] bg-[#07110b] px-2 font-mono-hud text-[10px] whitespace-nowrap"
+          className="flex items-center justify-between gap-2 overflow-hidden border-t border-[#1f3b28] bg-[#07110b] px-2 font-mono-hud text-[10px] whitespace-nowrap tabular-nums"
           style={{ height: `${footerH}px` }}
         >
           <span className="truncate font-semibold text-[#ecfdf5]">
             {primaryDetection.role_label.toUpperCase()}
           </span>
           <span className="shrink-0 font-bold text-[#facc15]">
+            {primaryDetection.distance_m !== null
+              ? `~${primaryDetection.distance_m.toFixed(1)}m · `
+              : ''}
             {primaryDetection.confidence_pct.toFixed(1)}%
           </span>
         </div>

@@ -146,8 +146,49 @@ export function CameraConnection({
 
   const isConnected = camera?.status === 'CONNECTED';
 
+  const applyPreset = (presetProto: string, presetPort: string, presetPath: string, presetIp?: string) => {
+    setProtocol(presetProto);
+    setPort(presetPort);
+    setStreamPath(presetPath);
+    setFullUrl('');
+    if (presetIp !== undefined) setIp(presetIp);
+  };
+
   return (
     <form onSubmit={handleConnect} className="space-y-4">
+      {/* 1-click quick hardware presets */}
+      <div className="flex flex-wrap items-center gap-2 border border-[#1a3322] bg-[#060f09] px-3 py-2 font-mono-hud text-[10px]">
+        <span className="font-bold text-[#69a67f] mr-1">QUICK PRESETS:</span>
+        <button
+          type="button"
+          onClick={() => applyPreset('http_mjpeg', '8080', '/videofeed')}
+          className="border border-[#244a31] bg-[#09180f] px-2 py-0.5 text-[#a7f3d0] hover:border-[#4ade80] transition cursor-pointer"
+        >
+          Android IP Webcam (:8080/videofeed)
+        </button>
+        <button
+          type="button"
+          onClick={() => applyPreset('rtsp', '554', '/stream1')}
+          className="border border-[#244a31] bg-[#09180f] px-2 py-0.5 text-[#a7f3d0] hover:border-[#4ade80] transition cursor-pointer"
+        >
+          RTSP IP Cam / NVR (:554/stream1)
+        </button>
+        <button
+          type="button"
+          onClick={() => applyPreset('esp32_cam', '81', '/stream')}
+          className="border border-[#244a31] bg-[#09180f] px-2 py-0.5 text-[#a7f3d0] hover:border-[#4ade80] transition cursor-pointer"
+        >
+          ESP32-CAM (:81/stream)
+        </button>
+        <button
+          type="button"
+          onClick={() => applyPreset('webcam', '', '', '0')}
+          className="border border-[#244a31] bg-[#09180f] px-2 py-0.5 text-[#a7f3d0] hover:border-[#4ade80] transition cursor-pointer"
+        >
+          Local USB Webcam (0)
+        </button>
+      </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
           <label className="block font-mono-hud text-[11px] text-[#74b58b] mb-1">CAMERA NAME</label>
