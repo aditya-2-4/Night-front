@@ -1,7 +1,22 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Plug, PlugZap, Radar, TestTube2, Unplug, AlertTriangle } from 'lucide-react';
-import { api } from '../services/api';
+import { api, STREAM_BASE_URL } from '../services/api';
 import type { CameraStatus, SavedCameraConfig } from '../types';
+
+function isPrivateOrLocalTarget(rawHostOrUrl: string): boolean {
+  const s = (rawHostOrUrl || '').trim().toLowerCase();
+  if (!s) return false;
+  const host = s.replace(/^[a-z]+:\/\//, '').split('/')[0].split(':')[0];
+  if (!host) return false;
+  if (host === 'localhost' || host.endsWith('.local')) return true;
+  if (/^(10\.|127\.|192\.168\.|192\.0\.0\.)/.test(host)) return true;
+  const m172 = host.match(/^172\.(\d+)\./);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
 
 interface CameraConnectionProps {
   camera: CameraStatus | null;
@@ -145,6 +160,12 @@ export function CameraConnection({
   };
 
   const isConnected = camera?.status === 'CONNECTED';
+  const isRemoteCloudBackend =
+    Boolean(STREAM_BASE_URL) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(STREAM_BASE_URL);
+  const targetLooksPrivate =
+    protocol !== 'webcam' &&
+    protocol !== 'test_video' &&
+    (isPrivateOrLocalTarget(fullUrl) || isPrivateOrLocalTarget(ip));
 
   const applyPreset = (presetProto: string, presetPort: string, presetPath: string, presetIp?: string) => {
     setProtocol(presetProto);
@@ -317,6 +338,21 @@ export function CameraConnection({
         </div>
         <div className="text-[#4e8562]">Credentials encrypted at rest · Never returned to browser</div>
       </div>
+
+      {isRemoteCloudBackend && targetLooksPrivate && (
+        <div className="flex items-start gap-2.5 border border-[#facc15]/60 bg-[#171406] px-3 py-2.5 font-mono-hud text-[11px] text-[#fef08a]">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-[#facc15]" />
+          <div className="space-y-1">
+            <div className="font-bold">
+              CLOUD SERVER CANNOT REACH PRIVATE LAN / HOTSPOT IP DIRECTLY
+            </div>
+            <div className="text-[#fde68a]/90 leading-relaxed">
+              This Vercel dashboard uses the cloud backend (<span className="underline">{STREAM_BASE_URL}</span>), which cannot reach private phone/router IPs like <span className="font-bold">192.0.0.4</span>.
+              To use a local camera IP: open <span className="font-bold text-[#5eff9b]">http://127.0.0.1:5173</span> on the same Wi-Fi/hotspot, OR tunnel the camera (<span className="text-[#a7f3d0]">ngrok http 192.0.0.4:8080</span>) and paste the <span className="font-bold">https://.../videofeed</span> URL in <span className="font-bold">FULL STREAM URL</span>.
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Actions & Status */}
       <div className="flex flex-wrap items-center justify-between gap-3">
