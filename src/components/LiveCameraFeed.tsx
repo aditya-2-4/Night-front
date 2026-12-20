@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CameraOff, Eye, Maximize2, RefreshCw, ZoomIn } from 'lucide-react';
+import { AlertTriangle, CameraOff, Crosshair, Eye, Maximize2, RefreshCw, ZoomIn } from 'lucide-react';
 import { api } from '../services/api';
 import type { AIEngineStatus, CameraStatus, Detection, NightVisionConfig, SecurityZone } from '../types';
 import { DetectionInformation } from './DetectionInformation';
@@ -41,6 +41,7 @@ export function LiveCameraFeed({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [zoomInsetEnabled, setZoomInsetEnabled] = useState(true);
+  const [showZonesOverlay, setShowZonesOverlay] = useState(false);
   const [videoRect, setVideoRect] = useState<VideoRenderRect>({ left: 0, top: 0, width: 0, height: 0 });
 
   const isConnected = camera?.status === 'CONNECTED';
@@ -159,6 +160,20 @@ export function LiveCameraFeed({
 
           <button
             type="button"
+            onClick={() => setShowZonesOverlay((v) => !v)}
+            className={`flex items-center gap-1 border px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
+              showZonesOverlay || isDrawingZone
+                ? 'border-[#facc15]/60 bg-[#facc15]/10 text-[#fde047]'
+                : 'border-[#254731] bg-[#08120b] text-[#74b58b]'
+            }`}
+            title="Show or hide security zone borders on the live feed"
+          >
+            <Crosshair className="h-3 w-3" />
+            {showZonesOverlay || isDrawingZone ? 'ZONES VISIBLE' : 'ZONES HIDDEN'}
+          </button>
+
+          <button
+            type="button"
             onClick={handleFullscreen}
             title="Fullscreen HUD"
             className="border border-[#254731] bg-[#08120b] p-1 text-[#86efac] hover:border-[#4ade80]/60 cursor-pointer"
@@ -201,6 +216,7 @@ export function LiveCameraFeed({
             <DetectionOverlay
               detections={detections}
               zones={zones}
+              showZones={showZonesOverlay || isDrawingZone}
               videoRect={videoRect}
               primaryTrackId={primaryDetection?.track_id ?? null}
             />
