@@ -34,7 +34,55 @@ interface ClipPlayerProps {
 
 const SPEED_OPTIONS = [0.25, 0.5, 1, 1.5, 2] as const;
 
+/**
+ * Shared pointer-targeted zoom + drag-pan math using transformOrigin: '0 0'
+ * so scrolling or double-clicking anywhere pins that exact pixel under the cursor.
+ */
+function zoomAroundPoint(
+  container: HTMLElement,
+  clientX: number,
+  clientY: number,
+  currZoom: number,
+  currPan: { x: number; y: number },
+  nextZoomRaw: number
+): { zoom: number; pan: { x: number; y: number } } {
+  const rect = container.getBoundingClientRect();
+  const nextZoom = Math.max(1, Math.min(6, Number(nextZoomRaw.toFixed(2))));
+  if (nextZoom <= 1) {
+    return { zoom: 1, pan: { x: 0, y: 0 } };
+  }
+  const px = clientX - rect.left;
+  const py = clientY - rect.top;
+  const contentX = (px - currPan.x) / currZoom;
+  const contentY = (py - currPan.y) / currZoom;
+  let nx = px - contentX * nextZoom;
+  let ny = py - contentY * nextZoom;
+
+  // Clamp pan cleanly so video/image never slides off-screen
+  const minX = rect.width * (1 - nextZoom);
+  const minY = rect.height * (1 - nextZoom);
+  nx = Math.min(0, Math.max(minX, nx));
+  ny = Math.min(0, Math.max(minY, ny));
+  return { zoom: nextZoom, pan: { x: nx, y: ny } };
+}
+
+function clampPan(
+  container: HTMLElement | null,
+  pan: { x: number; y: number },
+  zoom: number
+): { x: number; y: number } {
+  if (!container || zoom <= 1) return { x: 0, y: 0 };
+  const rect = container.getBoundingClientRect();
+  const minX = rect.width * (1 - zoom);
+  const minY = rect.height * (1 - zoom);
+  return {
+    x: Math.min(0, Math.max(minX, pan.x)),
+    y: Math.min(0, Math.max(minY, pan.y)),
+  };
+}
+
 function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: ClipPlayerProps) {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [frames, setFrames] = useState<DecodedClipFrame[]>([]);
   const [useImgFallback, setUseImgFallback] = useState(false);
@@ -42,28 +90,31 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
   const [speed, setSpeed] = useState<number>(1);
   const [frameIdx, setFrameIdx] = useState(0);
 
-  // Zoom & Pan state inside clip viewer
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
+  const dragRef = useRef<{ active: boolean; moved: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false,
+    moved: false,
     startX: 0,
     startY: 0,
     origX: 0,
     origY: 0,
   });
 
-  // Decode animated WebP into individual ImageBitmaps via Chrome/Edge ImageDecoder API
   useEffect(() => {
     let cancelled = false;
-    let decodedList: DecodedClipFrame[] = [];
+    const decodedList: DecodedClipFrame[] = [];
 
     const loadFrames = async () => {
-      const DecoderCtor = (window as unknown as { ImageDecoder?: new (init: { data: BufferSource; type: string }) => {
-        tracks: { ready: Promise<void>; selectedTrack?: { frameCount: number } };
-        decode: (opts: { frameIndex: number }) => Promise<{ image: VideoFrame & { duration?: number } }>;
-        close: () => void;
-      } }).ImageDecoder;
+      const DecoderCtor = (
+        window as unknown as {
+          ImageDecoder?: new (init: { data: BufferSource; type: string }) => {
+            tracks: { ready: Promise<void>; selectedTrack?: { frameCount: number } };
+            decode: (opts: { frameIndex: number }) => Promise<{ image: VideoFrame & { duration?: number } }>;
+            close: () => void;
+          };
+        }
+      ).ImageDecoder;
 
       if (!DecoderCtor) {
         setUseImgFallback(true);
@@ -113,7 +164,7 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
     };
   }, [clipUrl]);
 
-  // Playback timer respecting user speed multiplier (0.25x -> 2x)
+  // True wall-clock playback timer scaled accurately by speed (0.25x..2x)
   useEffect(() => {
     if (!playing || frames.length <= 1) return;
     const curr = frames[frameIdx] || frames[0];
@@ -124,7 +175,6 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
     return () => window.clearTimeout(timer);
   }, [playing, frames, frameIdx, speed]);
 
-  // Draw active frame onto canvas
   useEffect(() => {
     const canvas = canvasRef.current;
     const frame = frames[frameIdx];
@@ -142,18 +192,43 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.25 : -0.25;
-    setZoom((z) => {
-      const next = Math.max(1, Math.min(4.5, Number((z + delta).toFixed(2))));
-      if (next === 1) setPan({ x: 0, y: 0 });
-      return next;
-    });
+    const el = viewportRef.current;
+    if (!el) return;
+    const factor = e.deltaY < 0 ? 1.25 : 0.8;
+    const next = zoomAroundPoint(el, e.clientX, e.clientY, zoom, pan, zoom * factor);
+    setZoom(next.zoom);
+    setPan(next.pan);
+  };
+
+  const handleDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = viewportRef.current;
+    if (!el) return;
+    if (zoom > 1.2) {
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+    } else {
+      const next = zoomAroundPoint(el, e.clientX, e.clientY, zoom, pan, 2.75);
+      setZoom(next.zoom);
+      setPan(next.pan);
+    }
+  };
+
+  const handleButtonZoom = (targetZoom: number) => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    const next = zoomAroundPoint(el, cx, cy, zoom, pan, targetZoom);
+    setZoom(next.zoom);
+    setPan(next.pan);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (zoom <= 1) return;
     dragRef.current = {
       active: true,
+      moved: false,
       startX: e.clientX,
       startY: e.clientY,
       origX: pan.x,
@@ -164,10 +239,10 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current.active) return;
-    setPan({
-      x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
-      y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
-    });
+    const dx = e.clientX - dragRef.current.startX;
+    const dy = e.clientY - dragRef.current.startY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragRef.current.moved = true;
+    setPan(clampPan(viewportRef.current, { x: dragRef.current.origX + dx, y: dragRef.current.origY + dy }, zoom));
   };
 
   const handlePointerUp = () => {
@@ -181,34 +256,36 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
 
   return (
     <div className="flex flex-col border border-[#1f3b28] bg-[#030704]">
-      {/* Viewport */}
       <div
+        ref={viewportRef}
         onWheel={handleWheel}
+        onDoubleClick={handleDoubleClick}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onClick={() => {
+          if (dragRef.current.moved) return;
           if (!expanded && onToggleExpand && zoom === 1) onToggleExpand();
         }}
         className={`relative overflow-hidden bg-[#020503] select-none ${
-          expanded ? 'h-[58vh] min-h-[340px]' : 'h-48 cursor-zoom-in'
-        } ${zoom > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
-        title={!expanded ? 'Click to expand clip & zoom' : 'Scroll to zoom, drag to pan'}
+          expanded ? 'h-[58vh] min-h-[340px]' : 'h-48'
+        } ${zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'}`}
+        title={expanded ? 'Scroll or double-click any spot to zoom there · Drag to pan' : 'Click to expand clip'}
       >
         <div
-          className="flex h-full w-full items-center justify-center transition-transform duration-75 ease-out"
+          className="flex h-full w-full items-center justify-center"
           style={{
+            transformOrigin: '0 0',
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
           }}
         >
           {useImgFallback ? (
-            <img src={clipUrl} alt="Event Sequence Clip" className="max-h-full max-w-full object-contain" />
+            <img src={clipUrl} alt="Event Sequence Clip" draggable={false} className="max-h-full max-w-full object-contain" />
           ) : (
             <canvas ref={canvasRef} className="max-h-full max-w-full object-contain" />
           )}
         </div>
 
-        {/* Top-right expand / zoom indicator */}
         <div className="pointer-events-none absolute right-2 top-2 flex items-center gap-1.5">
           {zoom > 1 && (
             <span className="border border-[#facc15]/60 bg-[#050c07]/90 px-1.5 py-0.5 font-mono-hud text-[10px] font-bold text-[#facc15]">
@@ -231,7 +308,7 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
         </div>
       </div>
 
-      {/* Professional Speed, Timeline & Zoom Toolbar */}
+      {/* Professional Playback, Speed & Cursor-Zoom Toolbar */}
       <div className="border-t border-[#1f3b28] bg-[#07120b] px-2.5 py-2 space-y-2 font-mono-hud text-[10px]">
         {!useImgFallback && frames.length > 1 && (
           <div className="flex items-center gap-2">
@@ -287,7 +364,6 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Speed selector */}
           {!useImgFallback && frames.length > 1 && (
             <div className="flex items-center gap-1">
               <span className="text-[#69a67f] mr-1">SPEED:</span>
@@ -308,17 +384,10 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
             </div>
           )}
 
-          {/* Zoom controls */}
           <div className="flex items-center gap-1 ml-auto">
             <button
               type="button"
-              onClick={() =>
-                setZoom((z) => {
-                  const next = Math.max(1, Number((z - 0.5).toFixed(2)));
-                  if (next === 1) setPan({ x: 0, y: 0 });
-                  return next;
-                })
-              }
+              onClick={() => handleButtonZoom(zoom - 0.5)}
               className="border border-[#244a31] bg-[#050e08] p-1 text-[#a7f3d0] hover:border-[#4ade80] cursor-pointer"
               title="Zoom Out"
             >
@@ -327,7 +396,7 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
             <span className="w-10 text-center tabular-nums text-[#facc15] font-bold">{zoom.toFixed(1)}x</span>
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.min(4.5, Number((z + 0.5).toFixed(2))))}
+              onClick={() => handleButtonZoom(zoom + 0.5)}
               className="border border-[#244a31] bg-[#050e08] p-1 text-[#a7f3d0] hover:border-[#4ade80] cursor-pointer"
               title="Zoom In"
             >
@@ -359,7 +428,8 @@ function ZoomableImageLightbox({
   title: string;
   onClose: () => void;
 }) {
-  const [zoom, setZoom] = useState(1.25);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false,
@@ -369,6 +439,15 @@ function ZoomableImageLightbox({
     origY: 0,
   });
 
+  const handleButtonZoom = (targetZoom: number) => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const next = zoomAroundPoint(el, rect.left + rect.width * 0.5, rect.top + rect.height * 0.5, zoom, pan, targetZoom);
+    setZoom(next.zoom);
+    setPan(next.pan);
+  };
+
   return (
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4 backdrop-blur-sm"
@@ -376,11 +455,13 @@ function ZoomableImageLightbox({
     >
       <div className="nw-panel w-full max-w-5xl p-4" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-[#1f3b28] pb-2.5">
-          <div className="font-mono-hud text-xs font-bold text-[#facc15]">{title}</div>
+          <div className="font-mono-hud text-xs font-bold text-[#facc15]">
+            {title} · SCROLL OR DOUBLE-CLICK ANY SPOT TO ZOOM
+          </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.max(1, Number((z - 0.5).toFixed(2))))}
+              onClick={() => handleButtonZoom(zoom - 0.5)}
               className="border border-[#244a31] bg-[#07110b] p-1.5 text-[#a7f3d0] cursor-pointer"
             >
               <ZoomOut className="h-3.5 w-3.5" />
@@ -390,7 +471,7 @@ function ZoomableImageLightbox({
             </span>
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.min(5, Number((z + 0.5).toFixed(2))))}
+              onClick={() => handleButtonZoom(zoom + 0.5)}
               className="border border-[#244a31] bg-[#07110b] p-1.5 text-[#a7f3d0] cursor-pointer"
             >
               <ZoomIn className="h-3.5 w-3.5" />
@@ -416,33 +497,61 @@ function ZoomableImageLightbox({
         </div>
 
         <div
+          ref={viewportRef}
           onWheel={(e) => {
             e.preventDefault();
-            setZoom((z) => Math.max(1, Math.min(5, Number((z + (e.deltaY < 0 ? 0.25 : -0.25)).toFixed(2)))));
+            const el = viewportRef.current;
+            if (!el) return;
+            const next = zoomAroundPoint(el, e.clientX, e.clientY, zoom, pan, zoom * (e.deltaY < 0 ? 1.25 : 0.8));
+            setZoom(next.zoom);
+            setPan(next.pan);
+          }}
+          onDoubleClick={(e) => {
+            const el = viewportRef.current;
+            if (!el) return;
+            if (zoom > 1.2) {
+              setZoom(1);
+              setPan({ x: 0, y: 0 });
+            } else {
+              const next = zoomAroundPoint(el, e.clientX, e.clientY, zoom, pan, 2.75);
+              setZoom(next.zoom);
+              setPan(next.pan);
+            }
           }}
           onPointerDown={(e) => {
+            if (zoom <= 1) return;
             dragRef.current = { active: true, startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y };
             e.currentTarget.setPointerCapture(e.pointerId);
           }}
           onPointerMove={(e) => {
             if (!dragRef.current.active) return;
-            setPan({
-              x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
-              y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
-            });
+            setPan(
+              clampPan(
+                viewportRef.current,
+                {
+                  x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
+                  y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
+                },
+                zoom
+              )
+            );
           }}
           onPointerUp={() => {
             dragRef.current.active = false;
           }}
-          className="mt-3 flex h-[70vh] items-center justify-center overflow-hidden bg-[#020503] cursor-grab active:cursor-grabbing select-none"
+          className={`mt-3 h-[70vh] overflow-hidden bg-[#020503] select-none ${
+            zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'
+          }`}
         >
-          <img
-            src={src}
-            alt={title}
-            draggable={false}
-            className="max-h-full max-w-full object-contain transition-transform duration-75"
-            style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
-          />
+          <div
+            className="flex h-full w-full items-center justify-center"
+            style={{
+              transformOrigin: '0 0',
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+            }}
+          >
+            <img src={src} alt={title} draggable={false} className="max-h-full max-w-full object-contain" />
+          </div>
         </div>
       </div>
     </div>
@@ -489,12 +598,11 @@ export function EventModal({ event, onClose, onDelete }: EventModalProps) {
           </button>
         </div>
 
-        {/* Expanded Clip Inspector Mode OR Split Evidence Grid */}
         {expandedClip && clipUrl ? (
           <div className="mt-4 space-y-2">
             <div className="flex items-center justify-between border border-[#1f3b28] bg-[#07120b] px-3 py-1.5 font-mono-hud text-[11px]">
               <span className="font-bold text-[#facc15]">
-                FORENSIC CLIP INSPECTOR · SCROLL TO ZOOM · DRAG TO PAN · ADJUST SPEED
+                FORENSIC CLIP INSPECTOR · SCROLL OR DOUBLE-CLICK ANY SPOT TO ZOOM · DRAG TO PAN
               </span>
               <button
                 type="button"
@@ -508,7 +616,6 @@ export function EventModal({ event, onClose, onDelete }: EventModalProps) {
           </div>
         ) : (
           <div className="mt-4 grid grid-cols-1 lg:grid-cols-3 gap-4">
-            {/* Annotated Full Frame (click to zoom) */}
             <div className="lg:col-span-2 border border-[#1f3b28] bg-[#030704]">
               <div className="flex items-center justify-between border-b border-[#1f3b28] bg-[#07120b] px-2.5 py-1 font-mono-hud text-[10px] text-[#74b58b]">
                 <span>ANNOTATED EVIDENCE FRAME</span>
@@ -536,7 +643,6 @@ export function EventModal({ event, onClose, onDelete }: EventModalProps) {
               )}
             </div>
 
-            {/* Subject Crop + Interactive Speed-Controlled Event Clip */}
             <div className="space-y-4">
               <div className="border border-[#1f3b28] bg-[#030704]">
                 <div className="flex items-center justify-between border-b border-[#1f3b28] bg-[#07120b] px-2.5 py-1 font-mono-hud text-[10px] text-[#74b58b]">
@@ -588,7 +694,6 @@ export function EventModal({ event, onClose, onDelete }: EventModalProps) {
           </div>
         )}
 
-        {/* Metadata */}
         <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2 border border-[#1f3b28] bg-[#060f09] p-3 font-mono-hud text-xs">
           <div>
             <div className="text-[10px] text-[#69a67f]">CAMERA</div>
