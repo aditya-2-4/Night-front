@@ -93,6 +93,12 @@ export interface AppSettings {
     save_animal_events: boolean;
     save_event_clips: boolean;
   };
+  nvr?: {
+    enabled: boolean;
+    retention_minutes: number;
+    segment_minutes: number;
+    event_clip_seconds: number;
+  };
   ai: {
     model_name: string;
     confidence_threshold: number;
@@ -174,6 +180,13 @@ export interface SecurityEvent {
   snapshot_crop: string;
   clip_file: string;
   created_at: string;
+}
+
+export interface NVRRecordingItem {
+  filename: string;
+  size_mb: number;
+  modified_at: string;
+  is_recording: boolean;
 }
 
 export interface TelemetryMessage {

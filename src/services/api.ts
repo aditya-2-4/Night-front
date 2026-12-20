@@ -2,6 +2,7 @@ import type {
   AIEngineStatus,
   AppSettings,
   CameraStatus,
+  NVRRecordingItem,
   SavedCameraConfig,
   SecurityEvent,
   SecurityZone,
@@ -200,5 +201,22 @@ export const api = {
     const token = getAuthToken();
     const base = `${API_BASE_URL}/api/stream/mjpeg?v=${nonce}`;
     return token ? `${base}&token=${encodeURIComponent(token)}` : base;
+  },
+
+  listRecordings: () =>
+    apiFetch<{
+      recordings: NVRRecordingItem[];
+      nvr: { enabled: boolean; retention_minutes: number; segment_minutes: number; event_clip_seconds: number };
+    }>('/api/recordings'),
+
+  deleteRecording: (filename: string) =>
+    apiFetch<{ success: boolean }>(`/api/recordings/${encodeURIComponent(filename)}`, {
+      method: 'DELETE',
+    }),
+
+  getRecordingUrl: (filename: string) => {
+    const token = getAuthToken();
+    const base = `${API_BASE_URL}/api/recordings/${encodeURIComponent(filename)}`;
+    return token ? `${base}?token=${encodeURIComponent(token)}` : base;
   },
 };

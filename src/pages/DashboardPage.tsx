@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Camera, Crosshair, Eye, Settings, Activity } from 'lucide-react';
+import { Camera, Crosshair, Eye, Film, Settings, Activity } from 'lucide-react';
 import { CameraConnection } from '../components/CameraConnection';
 import { DashboardHeader } from '../components/DashboardHeader';
 import { EventModal } from '../components/EventModal';
 import { LiveCameraFeed } from '../components/LiveCameraFeed';
+import { NVRArchive } from '../components/NVRArchive';
 import { SecurityEventPanel, type EventFilterType } from '../components/SecurityEventPanel';
 import { SecuritySettings } from '../components/SecuritySettings';
 import { StatisticsPanel } from '../components/StatisticsPanel';
@@ -14,7 +15,7 @@ import { useWebSocket } from '../hooks/useWebSocket';
 import { api } from '../services/api';
 import type { AppSettings, SecurityEvent, SecurityZone } from '../types';
 
-type OperatorTab = 'camera' | 'zones' | 'night_vision' | 'settings' | 'system';
+type OperatorTab = 'camera' | 'zones' | 'nvr' | 'night_vision' | 'settings' | 'system';
 
 interface DashboardPageProps {
   username: string;
@@ -150,6 +151,7 @@ export function DashboardPage({ username, onLogout }: DashboardPageProps) {
   const tabs: { id: OperatorTab; label: string; icon: React.ReactNode }[] = [
     { id: 'camera', label: 'CAMERA CONNECTION', icon: <Camera className="h-3.5 w-3.5" /> },
     { id: 'zones', label: 'SECURITY ZONES & TRIPWIRES', icon: <Crosshair className="h-3.5 w-3.5" /> },
+    { id: 'nvr', label: '1-2 HR RECORDINGS', icon: <Film className="h-3.5 w-3.5" /> },
     { id: 'night_vision', label: 'NIGHT VISION OPTICS', icon: <Eye className="h-3.5 w-3.5" /> },
     { id: 'settings', label: 'AI, CALIBRATION & ALERTS', icon: <Settings className="h-3.5 w-3.5" /> },
     { id: 'system', label: 'SYSTEM DIAGNOSTICS', icon: <Activity className="h-3.5 w-3.5" /> },
@@ -262,6 +264,8 @@ export function DashboardPage({ username, onLogout }: DashboardPageProps) {
                 onZonesChanged={loadZones}
               />
             )}
+
+            {activeTab === 'nvr' && <NVRArchive />}
 
             {activeTab === 'night_vision' && settings && (
               <SecuritySettings

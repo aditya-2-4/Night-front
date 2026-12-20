@@ -214,6 +214,7 @@ export function SecuritySettings({ settings, section, onSettingsUpdated }: Secur
   // AI, Calibration & Notifications section
   const ai = draft.ai;
   const sys = draft.system;
+  const nvr = draft.nvr ?? { enabled: true, retention_minutes: 120, segment_minutes: 5, event_clip_seconds: 20 };
   const cal = draft.calibration;
   const notif = draft.notifications;
 
@@ -221,6 +222,7 @@ export function SecuritySettings({ settings, section, onSettingsUpdated }: Secur
     const patch: Record<string, unknown> = {
       ai,
       system: sys,
+      nvr,
       calibration: cal,
       notifications: {
         siren_http: {
@@ -375,6 +377,47 @@ export function SecuritySettings({ settings, section, onSettingsUpdated }: Secur
             />
             RUN AI ON ENHANCED NIGHT VISION FRAME
           </label>
+        </div>
+
+        {/* Continuous 1-2 Hr NVR & Event Clip Duration Controls */}
+        <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-[#183021] pt-3 font-mono-hud text-xs">
+          <label className="flex items-center gap-2 text-[#5eff9b] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={nvr.enabled}
+              onChange={(e) => setDraft({ ...draft, nvr: { ...nvr, enabled: e.target.checked } })}
+              className="accent-[#4ade80]"
+            />
+            CONTINUOUS 1–2 HR NVR RECORDING
+          </label>
+
+          <div>
+            <label className="block text-[10px] text-[#74b58b] mb-1">NVR ROLLING RETENTION</label>
+            <select
+              value={nvr.retention_minutes}
+              onChange={(e) => setDraft({ ...draft, nvr: { ...nvr, retention_minutes: Number(e.target.value) } })}
+              className="w-full border border-[#244a31] bg-[#040a06] px-2 py-1 text-[#ecfdf5]"
+            >
+              <option value={30}>30 Minutes</option>
+              <option value={60}>1 Hour</option>
+              <option value={120}>2 Hours (Recommended)</option>
+              <option value={240}>4 Hours</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[10px] text-[#74b58b] mb-1">EVENT CLIP DURATION</label>
+            <select
+              value={nvr.event_clip_seconds}
+              onChange={(e) => setDraft({ ...draft, nvr: { ...nvr, event_clip_seconds: Number(e.target.value) } })}
+              className="w-full border border-[#244a31] bg-[#040a06] px-2 py-1 text-[#ecfdf5]"
+            >
+              <option value={10}>10 Seconds</option>
+              <option value={20}>20 Seconds</option>
+              <option value={30}>30 Seconds</option>
+              <option value={60}>60 Seconds</option>
+            </select>
+          </div>
         </div>
       </div>
 

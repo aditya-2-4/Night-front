@@ -81,15 +81,20 @@ function clampPan(
   };
 }
 
-function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: ClipPlayerProps) {
+export function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: ClipPlayerProps) {
+  const isMp4 = clipUrl.toLowerCase().includes('.mp4');
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
   const [frames, setFrames] = useState<DecodedClipFrame[]>([]);
   const [useImgFallback, setUseImgFallback] = useState(false);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState<number>(1);
   const [frameIdx, setFrameIdx] = useState(0);
-  const showCanvas = !useImgFallback && frames.length > 0;
+  const [videoTime, setVideoTime] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
+  const showCanvas = !isMp4 && !useImgFallback && frames.length > 0;
 
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -103,6 +108,7 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
   });
 
   useEffect(() => {
+    if (isMp4) return;
     let cancelled = false;
     const decodedList: DecodedClipFrame[] = [];
 
@@ -163,11 +169,18 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
       cancelled = true;
       decodedList.forEach((f) => f.bitmap.close());
     };
-  }, [clipUrl]);
+  }, [clipUrl, isMp4]);
 
-  // True wall-clock playback timer scaled accurately by speed (0.25x..2x)
+  // Sync HTML5 <video> playback rate & play/pause state for H.264 MP4 clips
   useEffect(() => {
-    if (!playing || frames.length <= 1) return;
+    const vid = videoRef.current;
+    if (!isMp4 || !vid) return;
+    vid.playbackRate = speed;
+  }, [isMp4, speed]);
+
+  // True wall-clock playback timer scaled accurately by speed (0.25x..2x) for WebP clips
+  useEffect(() => {
+    if (isMp4 || !playing || frames.length <= 1) return;
     const curr = frames[frameIdx] || frames[0];
     const delay = Math.max(20, Math.round((curr?.durationMs || 100) / speed));
     const timer = window.setTimeout(() => {
@@ -280,7 +293,25 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
           }}
         >
-          {showCanvas ? (
+          {isMp4 ? (
+            <video
+              ref={videoRef}
+              src={clipUrl}
+              autoPlay
+              loop
+              muted
+              playsInline
+              onLoadedMetadata={(e) => {
+                const v = e.currentTarget;
+                v.playbackRate = speed;
+                setVideoDuration(v.duration || 0);
+              }}
+              onTimeUpdate={(e) => setVideoTime(e.currentTarget.currentTime)}
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+              className="max-h-full max-w-full object-contain"
+            />
+          ) : showCanvas ? (
             <canvas ref={canvasRef} className="max-h-full max-w-full object-contain" />
           ) : (
             <img src={clipUrl} alt="Event Sequence Clip" draggable={false} className="max-h-full max-w-full object-contain" />
@@ -311,11 +342,16 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
 
       {/* Professional Playback, Speed & Cursor-Zoom Toolbar */}
       <div className="border-t border-[#1f3b28] bg-[#07120b] px-2.5 py-2 space-y-2 font-mono-hud text-[10px]">
-        {!useImgFallback && frames.length > 1 && (
+        {isMp4 ? (
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setPlaying((p) => !p)}
+              onClick={() => {
+                const vid = videoRef.current;
+                if (!vid) return;
+                if (vid.paused) vid.play().catch(() => {});
+                else vid.pause();
+              }}
               className="flex h-6 w-6 shrink-0 items-center justify-center border border-[#2b5b3c] bg-[#0a1d11] text-[#5eff9b] hover:border-[#4ade80] cursor-pointer"
               title={playing ? 'Pause' : 'Play'}
             >
@@ -325,11 +361,13 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
             <button
               type="button"
               onClick={() => {
-                setPlaying(false);
-                setFrameIdx((idx) => (idx - 1 + frames.length) % frames.length);
+                const vid = videoRef.current;
+                if (!vid) return;
+                vid.pause();
+                vid.currentTime = Math.max(0, vid.currentTime - 0.1);
               }}
               className="flex h-6 w-6 shrink-0 items-center justify-center border border-[#244a31] bg-[#050e08] text-[#a7f3d0] hover:border-[#4ade80] cursor-pointer"
-              title="Previous Frame"
+              title="Step Back 0.1s"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
@@ -337,11 +375,13 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
             <input
               type="range"
               min={0}
-              max={frames.length - 1}
-              value={frameIdx}
+              max={Math.max(0.1, videoDuration)}
+              step={0.05}
+              value={Math.min(videoTime, videoDuration || 0)}
               onChange={(e) => {
-                setPlaying(false);
-                setFrameIdx(Number(e.target.value));
+                const vid = videoRef.current;
+                if (!vid) return;
+                vid.currentTime = Number(e.target.value);
               }}
               className="flex-1 accent-[#facc15] cursor-pointer"
             />
@@ -349,23 +389,79 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
             <button
               type="button"
               onClick={() => {
-                setPlaying(false);
-                setFrameIdx((idx) => (idx + 1) % frames.length);
+                const vid = videoRef.current;
+                if (!vid) return;
+                vid.pause();
+                vid.currentTime = Math.min(vid.duration || 0, vid.currentTime + 0.1);
               }}
               className="flex h-6 w-6 shrink-0 items-center justify-center border border-[#244a31] bg-[#050e08] text-[#a7f3d0] hover:border-[#4ade80] cursor-pointer"
-              title="Next Frame"
+              title="Step Forward 0.1s"
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
 
             <span className="shrink-0 tabular-nums text-[#86efac]">
-              {String(frameIdx + 1).padStart(2, '0')}/{String(frames.length).padStart(2, '0')}
+              {videoTime.toFixed(1)}s / {(videoDuration || 0).toFixed(1)}s
             </span>
           </div>
+        ) : (
+          !useImgFallback &&
+          frames.length > 1 && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPlaying((p) => !p)}
+                className="flex h-6 w-6 shrink-0 items-center justify-center border border-[#2b5b3c] bg-[#0a1d11] text-[#5eff9b] hover:border-[#4ade80] cursor-pointer"
+                title={playing ? 'Pause' : 'Play'}
+              >
+                {playing ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPlaying(false);
+                  setFrameIdx((idx) => (idx - 1 + frames.length) % frames.length);
+                }}
+                className="flex h-6 w-6 shrink-0 items-center justify-center border border-[#244a31] bg-[#050e08] text-[#a7f3d0] hover:border-[#4ade80] cursor-pointer"
+                title="Previous Frame"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+
+              <input
+                type="range"
+                min={0}
+                max={frames.length - 1}
+                value={frameIdx}
+                onChange={(e) => {
+                  setPlaying(false);
+                  setFrameIdx(Number(e.target.value));
+                }}
+                className="flex-1 accent-[#facc15] cursor-pointer"
+              />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPlaying(false);
+                  setFrameIdx((idx) => (idx + 1) % frames.length);
+                }}
+                className="flex h-6 w-6 shrink-0 items-center justify-center border border-[#244a31] bg-[#050e08] text-[#a7f3d0] hover:border-[#4ade80] cursor-pointer"
+                title="Next Frame"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+
+              <span className="shrink-0 tabular-nums text-[#86efac]">
+                {String(frameIdx + 1).padStart(2, '0')}/{String(frames.length).padStart(2, '0')}
+              </span>
+            </div>
+          )
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {!useImgFallback && frames.length > 1 && (
+          {(isMp4 || (!useImgFallback && frames.length > 1)) && (
             <div className="flex items-center gap-1">
               <span className="text-[#69a67f] mr-1">SPEED:</span>
               {SPEED_OPTIONS.map((spd) => (
