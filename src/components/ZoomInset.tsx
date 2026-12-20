@@ -10,9 +10,8 @@ interface ZoomInsetProps {
 }
 
 /**
- * Computes the normalized [sx1, sy1, sx2, sy2] crop window focused on the human's
- * face/head region: uses real Haar face_bbox when detected inside the person ROI,
- * otherwise focuses cleanly on the upper 38% head-and-shoulders region of the person bbox.
+ * Computes normalized [sx1, sy1, sx2, sy2] crop centered tightly on the detected face
+ * (using multi-angle Pose keypoints face_bbox when locked, or upper head ROI fallback).
  */
 function getTargetFaceCropNorm(det: Detection): {
   crop: [number, number, number, number];
@@ -29,12 +28,28 @@ function getTargetFaceCropNorm(det: Detection): {
     const fh = Math.max(0.015, fy2 - fy1);
     const cx = (fx1 + fx2) * 0.5;
     const cy = (fy1 + fy2) * 0.5;
-    // Frame face comfortably with head-and-shoulders context
-    const halfSize = Math.max(fw * 1.15, fh * 1.15, 0.055);
-    const sx1 = Math.max(0, cx - halfSize);
-    const sy1 = Math.max(0, cy - halfSize * 0.92);
-    const sx2 = Math.min(1, sx1 + halfSize * 2);
-    const sy2 = Math.min(1, sy1 + halfSize * 2);
+    const halfSize = Math.max(fw * 0.92, fh * 0.92, 0.048);
+
+    let sx1 = cx - halfSize;
+    let sy1 = cy - halfSize;
+    let sx2 = cx + halfSize;
+    let sy2 = cy + halfSize;
+    if (sx1 < 0) {
+      sx2 = Math.min(1, sx2 - sx1);
+      sx1 = 0;
+    }
+    if (sy1 < 0) {
+      sy2 = Math.min(1, sy2 - sy1);
+      sy1 = 0;
+    }
+    if (sx2 > 1) {
+      sx1 = Math.max(0, sx1 - (sx2 - 1));
+      sx2 = 1;
+    }
+    if (sy2 > 1) {
+      sy1 = Math.max(0, sy1 - (sy2 - 1));
+      sy2 = 1;
+    }
     return {
       crop: [sx1, sy1, sx2, sy2],
       innerBox: [fx1, fy1, fx2, fy2],
@@ -46,7 +61,7 @@ function getTargetFaceCropNorm(det: Detection): {
   const headBottom = by1 + bh * 0.36;
   const cx = (bx1 + bx2) * 0.5;
   const cy = (by1 + headBottom) * 0.5;
-  const halfSize = Math.max(bw * 0.58, bh * 0.24, 0.06);
+  const halfSize = Math.max(bw * 0.48, bh * 0.22, 0.055);
   const sx1 = Math.max(0, cx - halfSize);
   const sy1 = Math.max(0, cy - halfSize * 0.9);
   const sx2 = Math.min(1, sx1 + halfSize * 2);
@@ -54,9 +69,9 @@ function getTargetFaceCropNorm(det: Detection): {
   return {
     crop: [sx1, sy1, sx2, sy2],
     innerBox: [
-      Math.max(bx1, cx - bw * 0.28),
+      Math.max(bx1, cx - bw * 0.26),
       by1 + bh * 0.02,
-      Math.min(bx2, cx + bw * 0.28),
+      Math.min(bx2, cx + bw * 0.26),
       headBottom,
     ],
     hasFaceLock: false,
@@ -69,17 +84,23 @@ export function ZoomInset({ imgRef, primaryDetection, videoRect, enabled }: Zoom
   const latestDetRef = useRef<Detection | null>(primaryDetection);
   latestDetRef.current = primaryDetection;
 
-  // Reset smoothing when track changes
   const activeTrackId = primaryDetection?.track_id ?? null;
   useEffect(() => {
     smoothCropRef.current = null;
   }, [activeTrackId]);
 
-  // Position side-by-side on the left edge of the feed (clean, unobstructed)
-  const insetW = Math.max(156, Math.min(248, Math.round(videoRect.width * 0.22)));
+  // Adaptive side placement: dock opposite the person's face so ZoomInset sits cleanly beside the human
+  const targetBox = primaryDetection?.face_bbox || primaryDetection?.bbox;
+  const targetCenterX = targetBox ? (targetBox[0] + targetBox[2]) * 0.5 : 0.6;
+  const dockOnRight = targetCenterX < 0.42;
+
+  const insetW = Math.max(156, Math.min(238, Math.round(videoRect.width * 0.21)));
   const insetH = Math.round(insetW * 1.0);
-  const insetLeft = Math.round(videoRect.left + Math.max(12, videoRect.width * 0.018));
-  const insetTop = Math.round(videoRect.top + Math.max(14, videoRect.height * 0.08));
+  const marginX = Math.max(12, Math.round(videoRect.width * 0.016));
+  const insetLeft = dockOnRight
+    ? Math.round(videoRect.left + videoRect.width - insetW - marginX)
+    : Math.round(videoRect.left + marginX);
+  const insetTop = Math.round(videoRect.top + Math.max(14, videoRect.height * 0.06));
 
   useEffect(() => {
     if (!enabled || !activeTrackId || videoRect.width <= 0) return;
@@ -97,11 +118,10 @@ export function ZoomInset({ imgRef, primaryDetection, videoRect, enabled }: Zoom
           const nh = img.naturalHeight;
           const { crop, innerBox, hasFaceLock } = getTargetFaceCropNorm(det);
 
-          // Exponential smoothing for buttery-smooth optical-style zoom & pan
           if (!smoothCropRef.current) {
             smoothCropRef.current = [...crop];
           } else {
-            const alpha = 0.22;
+            const alpha = 0.28;
             smoothCropRef.current = [
               smoothCropRef.current[0] + (crop[0] - smoothCropRef.current[0]) * alpha,
               smoothCropRef.current[1] + (crop[1] - smoothCropRef.current[1]) * alpha,
@@ -120,7 +140,6 @@ export function ZoomInset({ imgRef, primaryDetection, videoRect, enabled }: Zoom
           ctx.imageSmoothingQuality = 'high';
           ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
 
-          // Draw crisp face-lock reticle inside the magnified zoom viewport
           const ix = ((innerBox[0] * nw - sx) / sw) * canvas.width;
           const iy = ((innerBox[1] * nh - sy) / sh) * canvas.height;
           const iw = ((innerBox[2] - innerBox[0]) * nw / sw) * canvas.width;
@@ -130,10 +149,9 @@ export function ZoomInset({ imgRef, primaryDetection, videoRect, enabled }: Zoom
           ctx.lineWidth = 2;
           ctx.strokeRect(ix, iy, iw, ih);
 
-          // Subtle center crosshair ticks on the target face
           const fcx = ix + iw * 0.5;
           const fcy = iy + ih * 0.5;
-          ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.6)';
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(fcx - 10, fcy);
@@ -154,39 +172,39 @@ export function ZoomInset({ imgRef, primaryDetection, videoRect, enabled }: Zoom
     return () => window.cancelAnimationFrame(rafId);
   }, [enabled, activeTrackId, imgRef, videoRect.width]);
 
-  if (!enabled || !primaryDetection || videoRect.width <= 0 || videoRect.height <= 0) {
+  if (!enabled || !primaryDetection || videoRect.width <= 0 || videoRect.height <= 0 || !targetBox) {
     return null;
   }
 
-  // Leader lines connect side-by-side Face Zoom frame to the person's frame (or face box if locked)
-  const targetBox = primaryDetection.face_bbox || primaryDetection.bbox;
-  const [tx1, ty1, , ty2] = targetBox;
-  const targetLeftX = videoRect.left + tx1 * videoRect.width;
+  const [tx1, ty1, tx2, ty2] = targetBox;
+  const targetEdgeX = dockOnRight
+    ? videoRect.left + tx2 * videoRect.width
+    : videoRect.left + tx1 * videoRect.width;
   const targetTopY = videoRect.top + ty1 * videoRect.height;
   const targetBottomY = videoRect.top + ty2 * videoRect.height;
 
   const headerH = 22;
   const footerH = 24;
   const totalBoxH = headerH + insetH + footerH;
-  const insetRightX = insetLeft + insetW;
+  const insetEdgeX = dockOnRight ? insetLeft : insetLeft + insetW;
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
-      {/* Precision thin yellow leader lines connecting Face Zoom frame to tracked human */}
+      {/* Precision thin yellow leader lines connecting Face Zoom panel directly to target face/frame */}
       <svg className="absolute inset-0 h-full w-full">
         <line
-          x1={insetRightX}
+          x1={insetEdgeX}
           y1={insetTop}
-          x2={targetLeftX}
+          x2={targetEdgeX}
           y2={targetTopY}
           stroke="#facc15"
           strokeWidth="1.2"
           strokeOpacity="0.88"
         />
         <line
-          x1={insetRightX}
+          x1={insetEdgeX}
           y1={insetTop + totalBoxH}
-          x2={targetLeftX}
+          x2={targetEdgeX}
           y2={targetBottomY}
           stroke="#facc15"
           strokeWidth="1.2"
@@ -196,7 +214,7 @@ export function ZoomInset({ imgRef, primaryDetection, videoRect, enabled }: Zoom
 
       {/* Side-by-Side Tactical Target Face Zoom Module */}
       <div
-        className="absolute flex flex-col border border-[#facc15]/80 bg-[#050b07]/95 shadow-[0_12px_32px_rgba(0,0,0,0.88)]"
+        className="absolute flex flex-col border border-[#facc15]/85 bg-[#050b07]/95 shadow-[0_12px_32px_rgba(0,0,0,0.88)] transition-[left] duration-200 ease-out"
         style={{
           left: `${insetLeft}px`,
           top: `${insetTop}px`,
