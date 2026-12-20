@@ -10,19 +10,76 @@ import type {
 } from '../types';
 
 const TOKEN_STORAGE_KEY = 'nightwatch_jwt';
+const SERVER_OVERRIDE_KEY = 'nightwatch_server_url';
 
 const CONFIGURED_BACKEND_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 const USE_VERCEL_API_PROXY =
   typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app');
 
-// REST calls on Vercel use same-origin `/api/*` rewrite (avoids CORS preflight blocks on Render);
-// WebSockets and MJPEG stream connect directly to the backend host.
-export const API_BASE_URL = USE_VERCEL_API_PROXY ? '' : CONFIGURED_BACKEND_URL;
-export const STREAM_BASE_URL = CONFIGURED_BACKEND_URL;
+function normalizeServerInput(raw: string): string {
+  return raw.trim().replace(/\/+$/, '');
+}
+
+// Read `?server=...` once on module load so shared partner links auto-target the tunneled/host backend
+if (typeof window !== 'undefined') {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const serverParam = params.get('server');
+    if (serverParam) {
+      if (serverParam.toLowerCase() === 'cloud' || serverParam.toLowerCase() === 'default') {
+        localStorage.removeItem(SERVER_OVERRIDE_KEY);
+      } else if (/^https?:\/\/[^/\s]+/i.test(serverParam.trim())) {
+        const cleaned = normalizeServerInput(serverParam);
+        const prev = localStorage.getItem(SERVER_OVERRIDE_KEY);
+        if (prev !== cleaned) {
+          localStorage.removeItem(TOKEN_STORAGE_KEY);
+        }
+        localStorage.setItem(SERVER_OVERRIDE_KEY, cleaned);
+      }
+    }
+  } catch {
+    // ignore URL/storage edge cases
+  }
+}
+
+export function getCustomServerUrl(): string {
+  if (typeof window === 'undefined') return '';
+  return (localStorage.getItem(SERVER_OVERRIDE_KEY) || '').replace(/\/+$/, '');
+}
+
+export function setCustomServerUrl(url: string | null): void {
+  if (typeof window === 'undefined') return;
+  const cleaned = url ? normalizeServerInput(url) : '';
+  const prev = getCustomServerUrl();
+  if (cleaned) {
+    localStorage.setItem(SERVER_OVERRIDE_KEY, cleaned);
+  } else {
+    localStorage.removeItem(SERVER_OVERRIDE_KEY);
+  }
+  if (prev !== cleaned) {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  }
+}
+
+export function getApiBaseUrl(): string {
+  const custom = getCustomServerUrl();
+  if (custom) return custom;
+  return USE_VERCEL_API_PROXY ? '' : CONFIGURED_BACKEND_URL;
+}
+
+export function getStreamBaseUrl(): string {
+  const custom = getCustomServerUrl();
+  if (custom) return custom;
+  return CONFIGURED_BACKEND_URL;
+}
+
+export const API_BASE_URL = getApiBaseUrl();
+export const STREAM_BASE_URL = getStreamBaseUrl();
 
 export function getWsUrl(path: string): string {
-  if (STREAM_BASE_URL) {
-    const wsBase = STREAM_BASE_URL.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
+  const streamBase = getStreamBaseUrl();
+  if (streamBase) {
+    const wsBase = streamBase.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
     return `${wsBase}${path}`;
   }
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -43,6 +100,7 @@ export function setAuthToken(token: string | null): void {
 
 async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getAuthToken();
+  const baseUrl = getApiBaseUrl();
   const headers = new Headers(init.headers);
   if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);
@@ -50,8 +108,11 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
+  if (baseUrl.includes('ngrok')) {
+    headers.set('ngrok-skip-browser-warning', 'true');
+  }
 
-  const url = path.startsWith('http') ? path : `${API_BASE_URL}${path}`;
+  const url = path.startsWith('http') ? path : `${baseUrl}${path}`;
   let resp: Response;
   try {
     resp = await fetch(url, {
@@ -60,7 +121,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
       credentials: 'include',
     });
   } catch {
-    throw new Error('Unable to reach backend server (it may be waking up — retry in a few seconds).');
+    throw new Error('Unable to reach backend server (it may be offline or waking up — retry in a few seconds).');
   }
 
   if (resp.status === 401) {
@@ -210,13 +271,13 @@ export const api = {
 
   getSnapshotUrl: (filename: string) => {
     const token = getAuthToken();
-    const base = `${API_BASE_URL}/api/snapshots/${encodeURIComponent(filename)}`;
+    const base = `${getApiBaseUrl()}/api/snapshots/${encodeURIComponent(filename)}`;
     return token ? `${base}?token=${encodeURIComponent(token)}` : base;
   },
 
   getStreamUrl: (nonce: number) => {
     const token = getAuthToken();
-    const base = `${STREAM_BASE_URL}/api/stream/mjpeg?v=${nonce}`;
+    const base = `${getStreamBaseUrl()}/api/stream/mjpeg?v=${nonce}`;
     return token ? `${base}&token=${encodeURIComponent(token)}` : base;
   },
 
@@ -233,7 +294,7 @@ export const api = {
 
   getRecordingUrl: (filename: string) => {
     const token = getAuthToken();
-    const base = `${API_BASE_URL}/api/recordings/${encodeURIComponent(filename)}`;
+    const base = `${getApiBaseUrl()}/api/recordings/${encodeURIComponent(filename)}`;
     return token ? `${base}?token=${encodeURIComponent(token)}` : base;
   },
 };

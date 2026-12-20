@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Camera, CameraOff, Crosshair, Eye, Maximize2, RefreshCw, Settings2, ZoomIn } from 'lucide-react';
-import { api, STREAM_BASE_URL } from '../services/api';
+import { api, getStreamBaseUrl } from '../services/api';
 import type { AIEngineStatus, CameraStatus, Detection, NightVisionConfig, SecurityZone } from '../types';
 import { DetectionInformation } from './DetectionInformation';
 import { DetectionOverlay, type VideoRenderRect } from './DetectionOverlay';
@@ -47,9 +47,10 @@ export function LiveCameraFeed({
   const [videoRect, setVideoRect] = useState<VideoRenderRect>({ left: 0, top: 0, width: 0, height: 0 });
   const [snapToast, setSnapToast] = useState(false);
 
+  const activeStreamBase = getStreamBaseUrl();
   const isSameOriginStream =
-    !STREAM_BASE_URL ||
-    (typeof window !== 'undefined' && STREAM_BASE_URL === window.location.origin);
+    !activeStreamBase ||
+    (typeof window !== 'undefined' && activeStreamBase === window.location.origin);
 
   const isConnected = camera?.status === 'CONNECTED';
   const streamUrl = useMemo(() => (isConnected ? api.getStreamUrl(streamNonce) : ''), [isConnected, streamNonce]);

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Plug, PlugZap, Radar, TestTube2, Unplug, AlertTriangle } from 'lucide-react';
-import { api, STREAM_BASE_URL } from '../services/api';
+import { api, getStreamBaseUrl } from '../services/api';
 import type { CameraStatus, SavedCameraConfig } from '../types';
 
 function isPrivateOrLocalTarget(rawHostOrUrl: string): boolean {
@@ -160,8 +160,9 @@ export function CameraConnection({
   };
 
   const isConnected = camera?.status === 'CONNECTED';
+  const currentBackendUrl = getStreamBaseUrl();
   const isRemoteCloudBackend =
-    Boolean(STREAM_BASE_URL) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(STREAM_BASE_URL);
+    Boolean(currentBackendUrl) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(currentBackendUrl);
   const targetLooksPrivate =
     protocol !== 'webcam' &&
     protocol !== 'test_video' &&
@@ -347,8 +348,8 @@ export function CameraConnection({
               CLOUD SERVER CANNOT REACH PRIVATE LAN / HOTSPOT IP DIRECTLY
             </div>
             <div className="text-[#fde68a]/90 leading-relaxed">
-              This Vercel dashboard uses the cloud backend (<span className="underline">{STREAM_BASE_URL}</span>), which cannot reach private phone/router IPs like <span className="font-bold">192.0.0.4</span>.
-              To use a local camera IP: open <span className="font-bold text-[#5eff9b]">http://127.0.0.1:5173</span> on the same Wi-Fi/hotspot, OR tunnel the camera (<span className="text-[#a7f3d0]">ngrok http 192.0.0.4:8080</span>) and paste the <span className="font-bold">https://.../videofeed</span> URL in <span className="font-bold">FULL STREAM URL</span>.
+              This dashboard is currently connected to the remote backend (<span className="underline">{currentBackendUrl}</span>), which cannot reach private LAN/hotspot IPs like <span className="font-bold">192.0.0.4</span> directly.
+              To use your local camera from here: log out and select <span className="font-bold text-[#5eff9b]">Local PC (127.0.0.1:8000)</span> on the server selector, open <span className="font-bold text-[#5eff9b]">http://127.0.0.1:5173</span>, OR tunnel your camera (<span className="text-[#a7f3d0]">ngrok http 192.0.0.4:8080</span>) and paste the <span className="font-bold">https://.../videofeed</span> URL in <span className="font-bold">FULL STREAM URL</span>.
             </div>
           </div>
         </div>

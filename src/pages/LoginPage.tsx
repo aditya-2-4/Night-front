@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Lock, Shield, Terminal } from 'lucide-react';
-import { API_BASE_URL, STREAM_BASE_URL, api } from '../services/api';
+import { useCallback, useEffect, useState } from 'react';
+import { Lock, Server, Shield, Terminal } from 'lucide-react';
+import { api, getApiBaseUrl, getCustomServerUrl, getStreamBaseUrl, setCustomServerUrl } from '../services/api';
 
 interface LoginPageProps {
   onLoginSuccess: (username: string) => void;
@@ -12,19 +12,25 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [backendState, setBackendState] = useState<'checking' | 'online' | 'waking'>('checking');
+  const [showServerConfig, setShowServerConfig] = useState(false);
+  const [serverInput, setServerInput] = useState(() => getCustomServerUrl());
+  const [activeTarget, setActiveTarget] = useState(() => getStreamBaseUrl() || 'LOCAL PROXY');
 
-  useEffect(() => {
+  const checkHealthLoop = useCallback(() => {
     let active = true;
     let timerId: number | undefined;
 
     const ping = async () => {
-      const controller = new AbortController();
+      setBackendState((prev) => (prev === 'online' ? 'checking' : prev));
+      const base = getApiBaseUrl();
       const slowTimer = window.setTimeout(() => {
         if (active) setBackendState((prev) => (prev === 'online' ? 'online' : 'waking'));
       }, 2500);
 
       try {
-        const r = await fetch(`${API_BASE_URL}/api/health`, { signal: controller.signal });
+        const headers: Record<string, string> = {};
+        if (base.includes('ngrok')) headers['ngrok-skip-browser-warning'] = 'true';
+        const r = await fetch(`${base}/api/health`, { headers });
         if (active) {
           if (r.ok) {
             setBackendState('online');
@@ -50,6 +56,16 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
       if (timerId !== undefined) window.clearTimeout(timerId);
     };
   }, []);
+
+  useEffect(() => checkHealthLoop(), [checkHealthLoop, activeTarget]);
+
+  const applyServerTarget = (nextUrl: string | null) => {
+    setCustomServerUrl(nextUrl);
+    setServerInput(getCustomServerUrl());
+    setActiveTarget(getStreamBaseUrl() || 'LOCAL PROXY');
+    setBackendState('checking');
+    setError('');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,20 +149,64 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
           {loading ? 'VERIFYING CREDENTIALS...' : 'AUTHENTICATE & ENTER HUD'}
         </button>
 
-        <div className="mt-4 flex items-center justify-between border-t border-[#193021] pt-3 font-mono-hud text-[10px] text-[#588b6b]">
-          <span>
-            API:{' '}
-            <span className={backendState === 'online' ? 'text-[#5eff9b]' : 'text-[#facc15]'}>
-              {backendState === 'online'
-                ? 'BACKEND ONLINE'
-                : backendState === 'waking'
-                ? 'WAKING SERVER...'
-                : 'CONNECTING...'}
+        <div className="mt-4 border-t border-[#193021] pt-3 font-mono-hud text-[10px] text-[#588b6b]">
+          <div className="flex items-center justify-between gap-2">
+            <span>
+              API:{' '}
+              <span className={backendState === 'online' ? 'text-[#5eff9b]' : 'text-[#facc15]'}>
+                {backendState === 'online'
+                  ? 'BACKEND ONLINE'
+                  : backendState === 'waking'
+                  ? 'WAKING SERVER...'
+                  : 'CONNECTING...'}
+              </span>
             </span>
-          </span>
-          <span className="truncate max-w-[190px] text-[#4e8562]">
-            {STREAM_BASE_URL || 'LOCAL PROXY'}
-          </span>
+            <button
+              type="button"
+              onClick={() => setShowServerConfig((v) => !v)}
+              className="flex items-center gap-1 text-[#86efac] hover:text-[#5eff9b] underline cursor-pointer"
+            >
+              <Server className="h-3 w-3" />
+              <span className="truncate max-w-[165px]">{activeTarget}</span>
+            </button>
+          </div>
+
+          {showServerConfig && (
+            <div className="mt-3 space-y-2 border border-[#1f3b28] bg-[#040a06] p-2.5">
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => applyServerTarget(null)}
+                  className="border border-[#244a31] bg-[#09180f] px-2 py-1 text-[10px] text-[#a7f3d0] hover:border-[#4ade80] cursor-pointer"
+                >
+                  Default Cloud (Render)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyServerTarget('http://127.0.0.1:8000')}
+                  className="border border-[#244a31] bg-[#09180f] px-2 py-1 text-[10px] text-[#5eff9b] hover:border-[#4ade80] cursor-pointer"
+                >
+                  Local PC (127.0.0.1:8000)
+                </button>
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={serverInput}
+                  onChange={(e) => setServerInput(e.target.value)}
+                  placeholder="https://your-tunnel.ngrok-free.app"
+                  className="min-w-0 flex-1 border border-[#244a31] bg-[#030704] px-2 py-1 text-[11px] text-[#ecfdf5] focus:border-[#4ade80] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => applyServerTarget(serverInput || null)}
+                  className="border border-[#4ade80] bg-[#14532d] px-2.5 py-1 text-[10px] font-bold text-[#ecfdf5] hover:bg-[#166534] cursor-pointer"
+                >
+                  APPLY
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </form>
     </div>
