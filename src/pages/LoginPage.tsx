@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Lock, Shield, Terminal } from 'lucide-react';
-import { api } from '../services/api';
+import { API_BASE_URL, api } from '../services/api';
 
 interface LoginPageProps {
   onLoginSuccess: (username: string) => void;
@@ -11,6 +11,30 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [backendState, setBackendState] = useState<'checking' | 'online' | 'waking'>('checking');
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      if (active) setBackendState('waking');
+    }, 2500);
+
+    fetch(`${API_BASE_URL}/api/health`, { signal: controller.signal })
+      .then((r) => {
+        if (active) setBackendState(r.ok ? 'online' : 'waking');
+      })
+      .catch(() => {
+        if (active) setBackendState('waking');
+      })
+      .finally(() => window.clearTimeout(timer));
+
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,9 +118,20 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
           {loading ? 'VERIFYING CREDENTIALS...' : 'AUTHENTICATE & ENTER HUD'}
         </button>
 
-        <div className="mt-4 border-t border-[#193021] pt-3 font-mono-hud text-[10px] text-[#588b6b]">
-          Default local dev login is configured via <span className="text-[#86efac]">NIGHTWATCH_ADMIN_USER</span> /{' '}
-          <span className="text-[#86efac]">NIGHTWATCH_ADMIN_PASSWORD</span> in <span className="text-[#86efac]">.env</span>.
+        <div className="mt-4 flex items-center justify-between border-t border-[#193021] pt-3 font-mono-hud text-[10px] text-[#588b6b]">
+          <span>
+            API:{' '}
+            <span className={backendState === 'online' ? 'text-[#5eff9b]' : 'text-[#facc15]'}>
+              {backendState === 'online'
+                ? 'BACKEND ONLINE'
+                : backendState === 'waking'
+                ? 'WAKING SERVER...'
+                : 'CONNECTING...'}
+            </span>
+          </span>
+          <span className="truncate max-w-[190px] text-[#4e8562]">
+            {API_BASE_URL || 'LOCAL PROXY'}
+          </span>
         </div>
       </form>
     </div>

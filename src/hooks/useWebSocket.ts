@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { getAuthToken } from '../services/api';
+import { getAuthToken, getWsUrl } from '../services/api';
 import type { SecurityEvent, TelemetryMessage } from '../types';
 
 interface UseWebSocketResult {
@@ -27,10 +27,9 @@ export function useWebSocket(enabled: boolean): UseWebSocketResult {
 
     const connect = () => {
       if (cancelled) return;
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const token = getAuthToken();
       const qs = token ? `?token=${encodeURIComponent(token)}` : '';
-      const wsUrl = `${protocol}//${window.location.host}/ws/detections${qs}`;
+      const wsUrl = getWsUrl(`/ws/detections${qs}`);
 
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;

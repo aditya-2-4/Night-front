@@ -1,25 +1,27 @@
 import { useEffect, useState } from 'react';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
-import { api } from './services/api';
+import { api, getAuthToken } from './services/api';
 
 export function App() {
-  const [authChecked, setAuthChecked] = useState(false);
+  const [authChecked, setAuthChecked] = useState(() => !getAuthToken());
   const [username, setUsername] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    api
-      .me()
-      .then((res) => {
-        if (active) setUsername(res.username);
-      })
-      .catch(() => {
-        if (active) setUsername(null);
-      })
-      .finally(() => {
-        if (active) setAuthChecked(true);
-      });
+    if (getAuthToken()) {
+      api
+        .me()
+        .then((res) => {
+          if (active) setUsername(res.username);
+        })
+        .catch(() => {
+          if (active) setUsername(null);
+        })
+        .finally(() => {
+          if (active) setAuthChecked(true);
+        });
+    }
 
     const handleUnauthorized = () => setUsername(null);
     window.addEventListener('nightwatch:unauthorized', handleUnauthorized);

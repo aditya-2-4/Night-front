@@ -10,6 +10,17 @@ import type {
 
 const TOKEN_STORAGE_KEY = 'nightwatch_jwt';
 
+export const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+
+export function getWsUrl(path: string): string {
+  if (API_BASE_URL) {
+    const wsBase = API_BASE_URL.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
+    return `${wsBase}${path}`;
+  }
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}${path}`;
+}
+
 export function getAuthToken(): string | null {
   return localStorage.getItem(TOKEN_STORAGE_KEY);
 }
@@ -32,7 +43,8 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Content-Type', 'application/json');
   }
 
-  const resp = await fetch(path, {
+  const url = path.startsWith('http') ? path : `${API_BASE_URL}${path}`;
+  const resp = await fetch(url, {
     ...init,
     headers,
     credentials: 'include',
@@ -180,13 +192,13 @@ export const api = {
 
   getSnapshotUrl: (filename: string) => {
     const token = getAuthToken();
-    const base = `/api/snapshots/${encodeURIComponent(filename)}`;
+    const base = `${API_BASE_URL}/api/snapshots/${encodeURIComponent(filename)}`;
     return token ? `${base}?token=${encodeURIComponent(token)}` : base;
   },
 
   getStreamUrl: (nonce: number) => {
     const token = getAuthToken();
-    const base = `/api/stream/mjpeg?v=${nonce}`;
+    const base = `${API_BASE_URL}/api/stream/mjpeg?v=${nonce}`;
     return token ? `${base}&token=${encodeURIComponent(token)}` : base;
   },
 };
