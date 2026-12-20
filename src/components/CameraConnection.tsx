@@ -18,7 +18,7 @@ export function CameraConnection({
   onCameraConnected,
   onCameraDisconnected,
 }: CameraConnectionProps) {
-  const [cameraName, setCameraName] = useState('Perimeter Cam 01');
+  const [cameraName, setCameraName] = useState('');
   const [protocol, setProtocol] = useState('auto');
   const [ip, setIp] = useState('');
   const [port, setPort] = useState('');

@@ -101,7 +101,7 @@ export function ZoneEditor({
   onUndoPoint,
   onZonesChanged,
 }: ZoneEditorProps) {
-  const [zoneName, setZoneName] = useState('Main Gate');
+  const [zoneName, setZoneName] = useState('');
   const [direction, setDirection] = useState<'both' | 'in' | 'out'>('both');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
