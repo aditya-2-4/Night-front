@@ -188,7 +188,7 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(frame.bitmap, 0, 0);
     }
-  }, [frames, frameIdx]);
+  }, [frames, frameIdx, showCanvas]);
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -254,6 +254,8 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
     setPan({ x: 0, y: 0 });
   };
 
+  const showCanvas = !useImgFallback && frames.length > 0;
+
   return (
     <div className="flex flex-col border border-[#1f3b28] bg-[#030704]">
       <div
@@ -279,10 +281,10 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
           }}
         >
-          {useImgFallback ? (
-            <img src={clipUrl} alt="Event Sequence Clip" draggable={false} className="max-h-full max-w-full object-contain" />
-          ) : (
+          {showCanvas ? (
             <canvas ref={canvasRef} className="max-h-full max-w-full object-contain" />
+          ) : (
+            <img src={clipUrl} alt="Event Sequence Clip" draggable={false} className="max-h-full max-w-full object-contain" />
           )}
         </div>
 
