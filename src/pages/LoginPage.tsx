@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Lock, Shield, Terminal } from 'lucide-react';
-import { API_BASE_URL, api } from '../services/api';
+import { API_BASE_URL, STREAM_BASE_URL, api } from '../services/api';
 
 interface LoginPageProps {
   onLoginSuccess: (username: string) => void;
@@ -15,24 +15,39 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
 
   useEffect(() => {
     let active = true;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      if (active) setBackendState('waking');
-    }, 2500);
+    let timerId: number | undefined;
 
-    fetch(`${API_BASE_URL}/api/health`, { signal: controller.signal })
-      .then((r) => {
-        if (active) setBackendState(r.ok ? 'online' : 'waking');
-      })
-      .catch(() => {
+    const ping = async () => {
+      const controller = new AbortController();
+      const slowTimer = window.setTimeout(() => {
+        if (active) setBackendState((prev) => (prev === 'online' ? 'online' : 'waking'));
+      }, 2500);
+
+      try {
+        const r = await fetch(`${API_BASE_URL}/api/health`, { signal: controller.signal });
+        if (active) {
+          if (r.ok) {
+            setBackendState('online');
+            window.clearTimeout(slowTimer);
+            return;
+          }
+          setBackendState('waking');
+        }
+      } catch {
         if (active) setBackendState('waking');
-      })
-      .finally(() => window.clearTimeout(timer));
+      } finally {
+        window.clearTimeout(slowTimer);
+      }
 
+      if (active) {
+        timerId = window.setTimeout(ping, 3500);
+      }
+    };
+
+    ping();
     return () => {
       active = false;
-      controller.abort();
-      window.clearTimeout(timer);
+      if (timerId !== undefined) window.clearTimeout(timerId);
     };
   }, []);
 
@@ -130,7 +145,7 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
             </span>
           </span>
           <span className="truncate max-w-[190px] text-[#4e8562]">
-            {API_BASE_URL || 'LOCAL PROXY'}
+            {STREAM_BASE_URL || 'LOCAL PROXY'}
           </span>
         </div>
       </form>

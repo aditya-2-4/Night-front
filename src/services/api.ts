@@ -11,11 +11,18 @@ import type {
 
 const TOKEN_STORAGE_KEY = 'nightwatch_jwt';
 
-export const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const CONFIGURED_BACKEND_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const USE_VERCEL_API_PROXY =
+  typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app');
+
+// REST calls on Vercel use same-origin `/api/*` rewrite (avoids CORS preflight blocks on Render);
+// WebSockets and MJPEG stream connect directly to the backend host.
+export const API_BASE_URL = USE_VERCEL_API_PROXY ? '' : CONFIGURED_BACKEND_URL;
+export const STREAM_BASE_URL = CONFIGURED_BACKEND_URL;
 
 export function getWsUrl(path: string): string {
-  if (API_BASE_URL) {
-    const wsBase = API_BASE_URL.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
+  if (STREAM_BASE_URL) {
+    const wsBase = STREAM_BASE_URL.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
     return `${wsBase}${path}`;
   }
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -45,11 +52,16 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   const url = path.startsWith('http') ? path : `${API_BASE_URL}${path}`;
-  const resp = await fetch(url, {
-    ...init,
-    headers,
-    credentials: 'include',
-  });
+  let resp: Response;
+  try {
+    resp = await fetch(url, {
+      ...init,
+      headers,
+      credentials: 'include',
+    });
+  } catch {
+    throw new Error('Unable to reach backend server (it may be waking up — retry in a few seconds).');
+  }
 
   if (resp.status === 401) {
     setAuthToken(null);
@@ -204,7 +216,7 @@ export const api = {
 
   getStreamUrl: (nonce: number) => {
     const token = getAuthToken();
-    const base = `${API_BASE_URL}/api/stream/mjpeg?v=${nonce}`;
+    const base = `${STREAM_BASE_URL}/api/stream/mjpeg?v=${nonce}`;
     return token ? `${base}&token=${encodeURIComponent(token)}` : base;
   },
 
