@@ -114,6 +114,10 @@ export function DetectionOverlay({
         const boxColor = det.is_person ? '#facc15' : '#38bdf8';
         const labelBg = det.is_person ? '#facc15' : '#38bdf8';
         const placeLabelBelow = ny1 < 0.08;
+        const alignLabelRight = nx1 > 0.52;
+        const availableFramePx = alignLabelRight
+          ? Math.max(120, Math.round(nx2 * videoRect.width) - 4)
+          : Math.max(120, Math.round((1 - nx1) * videoRect.width) - 4);
 
         // Compute inner face sub-frame relative to the person's bounding box when face_bbox is available
         const bwNorm = Math.max(0.0001, nx2 - nx1);
@@ -166,11 +170,13 @@ export function DetectionOverlay({
               />
             )}
 
-            {/* Yellow Label Bar: ID: 1042 | Unauthorized Person | 98.2% */}
+            {/* Yellow Label Bar: stays clamped strictly inside the video frame */}
             <div
-              className="absolute left-[-2px] z-10 whitespace-nowrap font-mono-hud text-[11px] sm:text-xs font-extrabold tracking-tight text-[#070b07] px-2 py-[2px] shadow-md"
+              className="absolute z-10 truncate font-mono-hud text-[10px] sm:text-[11px] font-extrabold tracking-tight text-[#070b07] px-1.5 py-[2px] shadow-md"
               style={{
                 backgroundColor: labelBg,
+                maxWidth: `${availableFramePx}px`,
+                ...(alignLabelRight ? { right: '-2px' } : { left: '-2px' }),
                 ...(placeLabelBelow ? { top: 'calc(100% + 2px)' } : { bottom: 'calc(100% + 2px)' }),
               }}
             >
@@ -182,14 +188,14 @@ export function DetectionOverlay({
               )}
             </div>
 
-            {/* Small red center/body marker on tracked person */}
+            {/* Compact red center/body marker on tracked person */}
             {det.is_person && (
               <>
                 <div
-                  className="nw-target-ring absolute left-1/2 top-1/2 h-5 w-5 rounded-full border-2 border-[#ef4444]/85"
+                  className="nw-target-ring absolute left-1/2 top-1/2 h-4 w-4 rounded-full border border-[#ef4444]/80"
                 />
                 <div
-                  className="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#ef4444] shadow-[0_0_10px_#ef4444]"
+                  className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#ef4444]/90 shadow-[0_0_8px_#ef4444]"
                 />
               </>
             )}

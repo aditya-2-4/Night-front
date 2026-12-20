@@ -94,8 +94,8 @@ export function ZoomInset({ imgRef, primaryDetection, videoRect, enabled }: Zoom
   const targetCenterX = targetBox ? (targetBox[0] + targetBox[2]) * 0.5 : 0.6;
   const dockOnRight = targetCenterX < 0.42;
 
-  const insetW = Math.max(156, Math.min(238, Math.round(videoRect.width * 0.21)));
-  const insetH = Math.round(insetW * 1.0);
+  const insetW = Math.max(196, Math.min(264, Math.round(videoRect.width * 0.23)));
+  const insetH = Math.round(insetW * 0.92);
   const marginX = Math.max(12, Math.round(videoRect.width * 0.016));
   const insetLeft = dockOnRight
     ? Math.round(videoRect.left + videoRect.width - insetW - marginX)
@@ -183,7 +183,7 @@ export function ZoomInset({ imgRef, primaryDetection, videoRect, enabled }: Zoom
   const targetTopY = videoRect.top + ty1 * videoRect.height;
   const targetBottomY = videoRect.top + ty2 * videoRect.height;
 
-  const headerH = 22;
+  const headerH = 24;
   const footerH = 24;
   const totalBoxH = headerH + insetH + footerH;
   const insetEdgeX = dockOnRight ? insetLeft : insetLeft + insetW;
@@ -214,7 +214,7 @@ export function ZoomInset({ imgRef, primaryDetection, videoRect, enabled }: Zoom
 
       {/* Side-by-Side Tactical Target Face Zoom Module */}
       <div
-        className="absolute flex flex-col border border-[#facc15]/85 bg-[#050b07]/95 shadow-[0_12px_32px_rgba(0,0,0,0.88)] transition-[left] duration-200 ease-out"
+        className="absolute flex flex-col overflow-hidden border border-[#facc15]/85 bg-[#050b07]/95 shadow-[0_12px_32px_rgba(0,0,0,0.88)] transition-[left] duration-200 ease-out"
         style={{
           left: `${insetLeft}px`,
           top: `${insetTop}px`,
@@ -222,11 +222,11 @@ export function ZoomInset({ imgRef, primaryDetection, videoRect, enabled }: Zoom
         }}
       >
         <div
-          className="flex items-center justify-between border-b border-[#1f3b28] bg-[#08150d] px-2 font-mono-hud text-[10px] font-bold tracking-wider"
+          className="flex items-center justify-between gap-2 overflow-hidden border-b border-[#1f3b28] bg-[#08150d] px-2 font-mono-hud text-[10px] font-bold tracking-wide whitespace-nowrap"
           style={{ height: `${headerH}px` }}
         >
-          <span className="text-[#facc15]">TARGET ZOOM · ID {primaryDetection.track_id}</span>
-          <span className={primaryDetection.face_bbox ? 'text-[#5eff9b]' : 'text-[#86efac]'}>
+          <span className="truncate text-[#facc15]">ZOOM · ID {primaryDetection.track_id}</span>
+          <span className={`shrink-0 ${primaryDetection.face_bbox ? 'text-[#5eff9b]' : 'text-[#86efac]'}`}>
             {primaryDetection.face_bbox ? 'FACE LOCK' : 'HEAD ROI'}
           </span>
         </div>
@@ -235,7 +235,7 @@ export function ZoomInset({ imgRef, primaryDetection, videoRect, enabled }: Zoom
           <canvas
             ref={canvasRef}
             width={280}
-            height={280}
+            height={260}
             className="h-full w-full object-cover"
           />
           <span className="absolute left-1.5 top-1.5 h-3 w-3 border-l border-t border-[#5eff9b]/70" />
@@ -245,7 +245,7 @@ export function ZoomInset({ imgRef, primaryDetection, videoRect, enabled }: Zoom
         </div>
 
         <div
-          className="flex items-center justify-between border-t border-[#1f3b28] bg-[#07110b] px-2 font-mono-hud text-[10px]"
+          className="flex items-center justify-between gap-2 overflow-hidden border-t border-[#1f3b28] bg-[#07110b] px-2 font-mono-hud text-[10px] whitespace-nowrap"
           style={{ height: `${footerH}px` }}
         >
           <span className="truncate font-semibold text-[#ecfdf5]">
