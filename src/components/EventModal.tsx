@@ -89,6 +89,7 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState<number>(1);
   const [frameIdx, setFrameIdx] = useState(0);
+  const showCanvas = !useImgFallback && frames.length > 0;
 
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -253,8 +254,6 @@ function InteractiveClipPlayer({ clipUrl, expanded = false, onToggleExpand }: Cl
     setZoom(1);
     setPan({ x: 0, y: 0 });
   };
-
-  const showCanvas = !useImgFallback && frames.length > 0;
 
   return (
     <div className="flex flex-col border border-[#1f3b28] bg-[#030704]">
